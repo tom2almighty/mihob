@@ -95,7 +95,7 @@ export function TlsSecuritySection({
         />
       )}
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid items-start gap-3 sm:grid-cols-3">
         <FormField
           control={form.control}
           name="sni"
@@ -247,7 +247,7 @@ export function TlsSecuritySection({
 
       {spec.supportsClientEndpointOverride && security === "tls" && (
         <div className="space-y-3 border-t border-border pt-3">
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid items-start gap-3 sm:grid-cols-3">
             <FormField
               control={form.control}
               name="client_server"
@@ -281,6 +281,9 @@ export function TlsSecuritySection({
                       {...field}
                     />
                   </FormControl>
+                  <FormDescription className="text-[11px]">
+                    {t("nodes.inbound.fields.clientPortHint")}
+                  </FormDescription>
                 </FormItem>
               )}
             />
@@ -349,7 +352,7 @@ export function TlsSecuritySection({
           <div className="text-xs font-medium text-muted-foreground">
             {t("nodes.inbound.fields.mtlsTitle")}
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid items-start gap-3 sm:grid-cols-2">
             <FormField
               control={form.control}
               name="client_auth_type"

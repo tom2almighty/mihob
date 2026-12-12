@@ -37,7 +37,7 @@ import {
 } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { api, queryKeys } from "@/lib/api"
-import { formatBytes } from "@/lib/format"
+import { formatBytes, getUserDisplayName } from "@/lib/format"
 import type {
   DashboardRangeParams,
   DomainTrafficDetail,
@@ -48,8 +48,15 @@ import type {
 import { cn } from "@/lib/utils"
 
 type DomainViewMode = "summary" | "details"
+type DomainEntryFilter = "all" | "domain" | "ip"
 type SortField = "total" | "upload" | "download"
 type SortDir = "asc" | "desc"
+
+const IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/
+
+function isIpTarget(target: string): boolean {
+  return target === "_ip_" || IPV4_RE.test(target) || target.includes(":")
+}
 
 function csvEscape(val: string | number): string {
   const s = String(val)
@@ -147,6 +154,7 @@ export function DomainTrafficCard({
 }) {
   const { t } = useTranslation()
   const [viewMode, setViewMode] = useState<DomainViewMode>("summary")
+  const [entryFilter, setEntryFilter] = useState<DomainEntryFilter>("all")
   const [search, setSearch] = useState("")
   const [nodeId, setNodeId] = useState<string>("all")
   const [userId, setUserId] = useState<string>("all")
@@ -199,7 +207,6 @@ export function DomainTrafficCard({
   })
 
   const data = query.data
-  const totalBytes = Math.max(1, data?.summary.total ?? 0)
 
   const formatDomainLabel = (domain: string) => {
     if (domain === "_ip_") return t("traffic.domains.directIp")
@@ -218,7 +225,11 @@ export function DomainTrafficCard({
   }
 
   const sortedDomains = useMemo<DomainTrafficStat[]>(() => {
-    const items = [...(data?.domains ?? [])]
+    const items = (data?.domains ?? []).filter((d) => {
+      if (entryFilter === "all") return true
+      const ip = isIpTarget(d.domain)
+      return entryFilter === "ip" ? ip : !ip
+    })
     const factor = sortDir === "desc" ? -1 : 1
     items.sort((a, b) => {
       const av = sortField === "upload" ? a.upload : sortField === "download" ? a.download : a.total
@@ -227,10 +238,14 @@ export function DomainTrafficCard({
       return a.domain.localeCompare(b.domain)
     })
     return items
-  }, [data?.domains, sortField, sortDir])
+  }, [data?.domains, entryFilter, sortField, sortDir])
 
   const sortedDetails = useMemo<DomainTrafficDetail[]>(() => {
-    const items = [...(data?.details ?? [])]
+    const items = (data?.details ?? []).filter((d) => {
+      if (entryFilter === "all") return true
+      const ip = isIpTarget(d.domain)
+      return entryFilter === "ip" ? ip : !ip
+    })
     const factor = sortDir === "desc" ? -1 : 1
     items.sort((a, b) => {
       const av = sortField === "upload" ? a.upload : sortField === "download" ? a.download : a.total
@@ -239,7 +254,24 @@ export function DomainTrafficCard({
       return a.domain.localeCompare(b.domain)
     })
     return items
-  }, [data?.details, sortField, sortDir])
+  }, [data?.details, entryFilter, sortField, sortDir])
+
+  const filteredSummary = useMemo(() => {
+    if (entryFilter === "all" && data?.summary) {
+      return data.summary
+    }
+    let upload = 0
+    let download = 0
+    let total = 0
+    for (const d of sortedDomains) {
+      upload += d.upload
+      download += d.download
+      total += d.total
+    }
+    return { upload, download, total }
+  }, [entryFilter, data?.summary, sortedDomains])
+
+  const totalBytes = Math.max(1, filteredSummary.total)
 
   const detailsByDomain = useMemo(() => {
     const map = new Map<string, DomainTrafficDetail[]>()
@@ -438,30 +470,44 @@ export function DomainTrafficCard({
               <SelectItem value="all">{t("traffic.domains.allUsers")}</SelectItem>
               {(usersQuery.data ?? []).map((u) => (
                 <SelectItem key={u.id} value={String(u.id)}>
-                  {u.username}
+                  {getUserDisplayName(u)}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
 
-          {data && data.summary.total > 0 && (
+          <Tabs
+            value={entryFilter}
+            onValueChange={(v) => {
+              setEntryFilter((v as DomainEntryFilter) || "all")
+              setPage(1)
+            }}
+          >
+            <TabsList size="xs">
+              <TabsTrigger value="all">{t("traffic.domains.typeAll")}</TabsTrigger>
+              <TabsTrigger value="domain">{t("traffic.domains.typeDomain")}</TabsTrigger>
+              <TabsTrigger value="ip">{t("traffic.domains.typeIp")}</TabsTrigger>
+            </TabsList>
+          </Tabs>
+
+          {filteredSummary.total > 0 && (
             <div className="ml-auto flex items-center gap-3 text-xs text-muted-foreground tabular-nums">
               <span>
                 {t("dashboard.upload")}:{" "}
                 <strong className="font-medium text-foreground">
-                  {formatBytes(data.summary.upload)}
+                  {formatBytes(filteredSummary.upload)}
                 </strong>
               </span>
               <span>
                 {t("dashboard.download")}:{" "}
                 <strong className="font-medium text-foreground">
-                  {formatBytes(data.summary.download)}
+                  {formatBytes(filteredSummary.download)}
                 </strong>
               </span>
               <span>
                 {t("dashboard.metricTotal")}:{" "}
                 <strong className="font-medium text-foreground">
-                  {formatBytes(data.summary.total)}
+                  {formatBytes(filteredSummary.total)}
                 </strong>
               </span>
             </div>
@@ -549,7 +595,17 @@ export function DomainTrafficCard({
                           </button>
                         </TableCell>
                         <TableCell className="font-mono text-xs font-medium text-foreground">
-                          {formatDomainLabel(item.domain)}
+                          <div className="flex items-center gap-1.5">
+                            <span>{formatDomainLabel(item.domain)}</span>
+                            {isIpTarget(item.domain) && (
+                              <Badge
+                                variant="outline"
+                                className="px-1 py-0 font-sans text-[10px] font-normal text-muted-foreground"
+                              >
+                                IP
+                              </Badge>
+                            )}
+                          </div>
                         </TableCell>
                         <TableCell className="text-right font-mono text-xs text-muted-foreground tabular-nums">
                           {item.node_count}
@@ -653,7 +709,17 @@ export function DomainTrafficCard({
                   return (
                     <TableRow key={`${row.domain}-${row.node_id}-${row.user_id}`}>
                       <TableCell className="font-mono text-xs font-medium text-foreground">
-                        {formatDomainLabel(row.domain)}
+                        <div className="flex items-center gap-1.5">
+                          <span>{formatDomainLabel(row.domain)}</span>
+                          {isIpTarget(row.domain) && (
+                            <Badge
+                              variant="outline"
+                              className="px-1 py-0 font-sans text-[10px] font-normal text-muted-foreground"
+                            >
+                              IP
+                            </Badge>
+                          )}
+                        </div>
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-1.5 text-xs">

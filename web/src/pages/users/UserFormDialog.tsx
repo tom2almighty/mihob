@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { format } from "date-fns"
 import { z } from "zod"
-import { Loader2 } from "lucide-react"
+import { Loader2, RefreshCw } from "lucide-react"
 import { toast } from "sonner"
 import { DatePickerWithPresets } from "@/components/common/DatePickerWithPresets"
 import { Button } from "@/components/ui/button"
@@ -37,20 +37,45 @@ import {
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { DEFAULT_ACCESS_POLICY, normalizeAccessPolicy, validateRegex } from "@/lib/accessPolicy"
 import { api, queryKeys } from "@/lib/api"
 import { bytesToGB, gbToBytes } from "@/lib/format"
 import type { AccessPolicy, User } from "@/lib/types"
 import { AccessPolicyEditor } from "./AccessPolicyEditor"
 
+type ResetCycleOption = "none" | "monthly" | "quarterly" | "semiannual" | "yearly"
+
 type UserFormValues = {
   username: string
   email?: string
   traffic_limit_gb: number
+  traffic_reset_cycle: ResetCycleOption
+  traffic_reset_day: number
   expire_date?: string
   template_id?: string
   enabled: boolean
   remark?: string
+}
+
+function generateUsername(): string {
+  const bytes = new Uint8Array(4)
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes)
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256)
+    }
+  }
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")
+  return `u_${hex}`
+}
+
+function normalizeResetCycle(v?: string | null): ResetCycleOption {
+  if (v === "monthly" || v === "quarterly" || v === "semiannual" || v === "yearly") {
+    return v
+  }
+  return "none"
 }
 
 function toLocalDateInput(iso: string | null): string {
@@ -85,6 +110,12 @@ export function UserFormDialog({
           .regex(/^[a-zA-Z0-9._-]+$/, t("users.form.validation.usernamePattern")),
         email: z.string().trim().optional(),
         traffic_limit_gb: z.coerce.number().min(0, t("users.form.validation.trafficMin")),
+        traffic_reset_cycle: z.enum(["none", "monthly", "quarterly", "semiannual", "yearly"]),
+        traffic_reset_day: z.coerce
+          .number()
+          .int()
+          .min(1, t("users.form.validation.resetDayRange"))
+          .max(31, t("users.form.validation.resetDayRange")),
         expire_date: z.string().optional(),
         template_id: z.string().optional(),
         enabled: z.boolean(),
@@ -117,12 +148,16 @@ export function UserFormDialog({
       username: "",
       email: "",
       traffic_limit_gb: 100,
+      traffic_reset_cycle: "none",
+      traffic_reset_day: 1,
       expire_date: "",
       template_id: "default",
       enabled: true,
       remark: "",
     },
   })
+
+  const resetCycle = form.watch("traffic_reset_cycle")
 
   useEffect(() => {
     if (!open) return
@@ -132,6 +167,9 @@ export function UserFormDialog({
         username: user.username,
         email: user.email || "",
         traffic_limit_gb: bytesToGB(user.traffic_limit),
+        traffic_reset_cycle: normalizeResetCycle(user.traffic_reset_cycle),
+        traffic_reset_day:
+          user.traffic_reset_day >= 1 && user.traffic_reset_day <= 31 ? user.traffic_reset_day : 1,
         expire_date: toLocalDateInput(user.expire_at),
         template_id: user.template_id ? String(user.template_id) : "default",
         enabled: user.enabled,
@@ -140,9 +178,11 @@ export function UserFormDialog({
       setAccessPolicy(normalizeAccessPolicy(user.access_policy))
     } else {
       form.reset({
-        username: "",
+        username: generateUsername(),
         email: "",
         traffic_limit_gb: 100,
+        traffic_reset_cycle: "none",
+        traffic_reset_day: 1,
         expire_date: "",
         template_id: "default",
         enabled: true,
@@ -162,6 +202,8 @@ export function UserFormDialog({
         username: v.username,
         email: v.email || "",
         traffic_limit: gbToBytes(v.traffic_limit_gb),
+        traffic_reset_cycle: v.traffic_reset_cycle === "none" ? "" : v.traffic_reset_cycle,
+        traffic_reset_day: v.traffic_reset_day,
         expire_at,
         template_id: v.template_id && v.template_id !== "default" ? Number(v.template_id) : null,
         access_policy: accessPolicy,
@@ -199,6 +241,8 @@ export function UserFormDialog({
       errors.username ||
       errors.email ||
       errors.traffic_limit_gb ||
+      errors.traffic_reset_cycle ||
+      errors.traffic_reset_day ||
       errors.expire_date ||
       errors.template_id ||
       errors.remark
@@ -238,20 +282,68 @@ export function UserFormDialog({
 
               <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
                 <TabsContent value="basic" keepMounted className="mt-0 space-y-4">
-                  <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="grid items-start gap-4 sm:grid-cols-2">
+                    <FormField
+                      control={form.control}
+                      name="remark"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>{t("users.form.remark")}</FormLabel>
+                          <FormControl>
+                            <Input placeholder={t("users.form.remarkPlaceholder")} {...field} />
+                          </FormControl>
+                          <FormDescription>{t("users.form.remarkDesc")}</FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
                     <FormField
                       control={form.control}
                       name="username"
                       render={({ field }) => (
                         <FormItem>
                           <FormLabel>{t("users.form.username")}</FormLabel>
-                          <FormControl>
-                            <Input placeholder={t("users.form.usernamePlaceholder")} {...field} />
-                          </FormControl>
+                          <div className="flex items-center gap-1.5">
+                            <FormControl>
+                              <Input
+                                placeholder={t("users.form.usernamePlaceholder")}
+                                className="font-mono text-xs"
+                                {...field}
+                              />
+                            </FormControl>
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="icon"
+                                    className="size-9 shrink-0"
+                                    aria-label={t("users.form.generateUsernameAria")}
+                                    onClick={() =>
+                                      form.setValue("username", generateUsername(), {
+                                        shouldValidate: true,
+                                        shouldDirty: true,
+                                      })
+                                    }
+                                  >
+                                    <RefreshCw className="size-3.5" />
+                                  </Button>
+                                }
+                              />
+                              <TooltipContent>
+                                {t("users.form.generateUsernameTooltip")}
+                              </TooltipContent>
+                            </Tooltip>
+                          </div>
+                          <FormDescription>{t("users.form.usernameDesc")}</FormDescription>
                           <FormMessage />
                         </FormItem>
                       )}
                     />
+                  </div>
+
+                  <div className="grid items-start gap-4 sm:grid-cols-2">
                     <FormField
                       control={form.control}
                       name="email"
@@ -261,23 +353,6 @@ export function UserFormDialog({
                           <FormControl>
                             <Input placeholder="alice@example.com" {...field} />
                           </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                  </div>
-
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <FormField
-                      control={form.control}
-                      name="traffic_limit_gb"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>{t("users.form.trafficLimit")}</FormLabel>
-                          <FormControl>
-                            <NumberInput min={0} step="any" smallStep={0.5} unit="GB" {...field} />
-                          </FormControl>
-                          <FormDescription>{t("users.form.trafficLimitDesc")}</FormDescription>
                           <FormMessage />
                         </FormItem>
                       )}
@@ -315,36 +390,99 @@ export function UserFormDialog({
                     />
                   </div>
 
-                  <FormField
-                    control={form.control}
-                    name="expire_date"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>{t("users.form.expireDate")}</FormLabel>
-                        <FormControl>
-                          <DatePickerWithPresets
-                            value={field.value}
-                            onChange={field.onChange}
-                            placeholder={t("users.form.permanentPlaceholder")}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
+                  <div className="grid items-start gap-4 sm:grid-cols-2">
+                    <FormField
+                      control={form.control}
+                      name="traffic_limit_gb"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>{t("users.form.trafficLimit")}</FormLabel>
+                          <FormControl>
+                            <NumberInput min={0} step="any" smallStep={0.5} unit="GB" {...field} />
+                          </FormControl>
+                          <FormDescription>{t("users.form.trafficLimitDesc")}</FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="expire_date"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>{t("users.form.expireDate")}</FormLabel>
+                          <FormControl>
+                            <DatePickerWithPresets
+                              value={field.value}
+                              onChange={field.onChange}
+                              placeholder={t("users.form.permanentPlaceholder")}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
 
-                  <FormField
-                    control={form.control}
-                    name="remark"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>{t("users.form.remark")}</FormLabel>
-                        <FormControl>
-                          <Input placeholder={t("users.form.remarkPlaceholder")} {...field} />
-                        </FormControl>
-                      </FormItem>
-                    )}
-                  />
+                  <div className="grid items-start gap-4 sm:grid-cols-2">
+                    <FormField
+                      control={form.control}
+                      name="traffic_reset_cycle"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>{t("users.form.trafficResetCycle")}</FormLabel>
+                          <Select
+                            value={field.value}
+                            onValueChange={(v) => field.onChange((v as ResetCycleOption) ?? "none")}
+                          >
+                            <FormControl>
+                              <SelectTrigger className="w-full">
+                                <SelectValue />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              <SelectItem value="none">{t("users.form.resetCycleNone")}</SelectItem>
+                              <SelectItem value="monthly">
+                                {t("users.form.resetCycleMonthly")}
+                              </SelectItem>
+                              <SelectItem value="quarterly">
+                                {t("users.form.resetCycleQuarterly")}
+                              </SelectItem>
+                              <SelectItem value="semiannual">
+                                {t("users.form.resetCycleSemiannual")}
+                              </SelectItem>
+                              <SelectItem value="yearly">
+                                {t("users.form.resetCycleYearly")}
+                              </SelectItem>
+                            </SelectContent>
+                          </Select>
+                          <FormDescription>{t("users.form.trafficResetCycleDesc")}</FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="traffic_reset_day"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>{t("users.form.trafficResetDay")}</FormLabel>
+                          <FormControl>
+                            <NumberInput
+                              min={1}
+                              max={31}
+                              step={1}
+                              disabled={resetCycle === "none"}
+                              unit={t("users.form.trafficResetDayUnit")}
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormDescription>{t("users.form.trafficResetDayDesc")}</FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
 
                   <FormField
                     control={form.control}

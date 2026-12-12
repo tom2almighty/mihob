@@ -179,6 +179,9 @@ CREATE TABLE IF NOT EXISTS users (
 	traffic_used INTEGER NOT NULL DEFAULT 0,
 	upload_used INTEGER NOT NULL DEFAULT 0,
 	download_used INTEGER NOT NULL DEFAULT 0,
+	traffic_reset_cycle TEXT NOT NULL DEFAULT '',
+	traffic_reset_day INTEGER NOT NULL DEFAULT 1,
+	last_reset_at DATETIME,
 	expire_at DATETIME,
 	template_id INTEGER,
 	remark TEXT NOT NULL DEFAULT '',
@@ -485,6 +488,15 @@ CREATE INDEX IF NOT EXISTS idx_notification_logs_created ON notification_logs(cr
 		return err
 	}
 	if err := s.ensureColumn("relay_routes", "chain_expose_group", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	if err := s.ensureColumn("users", "traffic_reset_cycle", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	if err := s.ensureColumn("users", "traffic_reset_day", "INTEGER NOT NULL DEFAULT 1"); err != nil {
+		return err
+	}
+	if err := s.ensureColumn("users", "last_reset_at", "DATETIME"); err != nil {
 		return err
 	}
 	if _, err := s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_relay_routes_provider ON relay_routes(provider_id)`); err != nil {

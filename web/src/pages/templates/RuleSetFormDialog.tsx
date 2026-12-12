@@ -141,7 +141,7 @@ export function RuleSetFormDialog({
             onSubmit={form.handleSubmit((v) => mutation.mutate(v))}
             className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-4"
           >
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid items-start gap-4 sm:grid-cols-2">
               <FormField
                 control={form.control}
                 name="name"

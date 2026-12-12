@@ -1085,7 +1085,7 @@ export function RelayRouteDialog({
                     )}
                   />
 
-                  <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="grid items-start gap-3 sm:grid-cols-3">
                     <FormField
                       control={form.control}
                       name="entry_host"
@@ -1128,7 +1128,7 @@ export function RelayRouteDialog({
                   </div>
                 </>
               ) : (
-                <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid items-start gap-3 sm:grid-cols-3">
                   <FormField
                     control={form.control}
                     name="entry_node_id"
@@ -1244,7 +1244,7 @@ export function RelayRouteDialog({
                 </div>
 
                 {isExternal || isChain || targetType === "inbound" ? (
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="grid items-start gap-3 sm:grid-cols-2">
                     <FormField
                       control={form.control}
                       name="landing_node_id"
@@ -1570,7 +1570,7 @@ export function RelayRouteDialog({
 
                   {advancedOpen && (
                     <div className="space-y-3 border-t border-border px-3.5 py-3">
-                      <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="grid items-start gap-3 sm:grid-cols-2">
                         <FormField
                           control={form.control}
                           name="exit_node_id"
@@ -1638,7 +1638,7 @@ export function RelayRouteDialog({
                         )}
                       </div>
 
-                      <div className="grid gap-3 sm:grid-cols-3">
+                      <div className="grid items-start gap-3 sm:grid-cols-3">
                         <FormField
                           control={form.control}
                           name="share_host"

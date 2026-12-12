@@ -724,8 +724,9 @@ func (s *Service) NotifyUserExhausted(user *model.User) {
 		return
 	}
 	dedupeKey := fmt.Sprintf("user_exhausted:%d:%s", user.ID, time.Now().UTC().Format("2006-01-02"))
-	title := fmt.Sprintf("用户流量耗尽 · %s", user.Username)
-	msg := fmt.Sprintf("用户「%s」已达到流量配额上限（%s / %s），已自动停止接入。", user.Username, formatBytes(user.TrafficUsed), formatBytes(user.TrafficLimit))
+	name := user.DisplayName()
+	title := fmt.Sprintf("用户流量耗尽 · %s", name)
+	msg := fmt.Sprintf("用户「%s」已达到流量配额上限（%s / %s），已自动停止接入。", name, formatBytes(user.TrafficUsed), formatBytes(user.TrafficLimit))
 	s.Emit(model.NotifyEventUserExhausted, title, msg, dedupeKey, 6*time.Hour)
 }
 
@@ -948,9 +949,9 @@ func BuildScheduledReport(
 				}
 				if u.TrafficLimit > 0 {
 					pct := min(100, int(math.Round(float64(u.TrafficUsed)*100/float64(u.TrafficLimit))))
-					fmt.Fprintf(&b, "• %s：%s / %s (%d%%)\n", u.Username, formatBytes(u.TrafficUsed), formatBytes(u.TrafficLimit), pct)
+					fmt.Fprintf(&b, "• %s：%s / %s (%d%%)\n", u.DisplayName(), formatBytes(u.TrafficUsed), formatBytes(u.TrafficLimit), pct)
 				} else {
-					fmt.Fprintf(&b, "• %s：%s（不限）\n", u.Username, formatBytes(u.TrafficUsed))
+					fmt.Fprintf(&b, "• %s：%s（不限）\n", u.DisplayName(), formatBytes(u.TrafficUsed))
 				}
 			}
 		}

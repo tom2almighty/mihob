@@ -491,7 +491,7 @@ export function NodeFormDialog({
                 </TabsContent>
 
                 <TabsContent value="traffic" keepMounted className="mt-0 space-y-4">
-                  <div className={isEdit ? "grid gap-4 sm:grid-cols-2" : undefined}>
+                  <div className={isEdit ? "grid items-start gap-4 sm:grid-cols-2" : undefined}>
                     <FormField
                       control={form.control}
                       name="traffic_limit_gb"
@@ -687,7 +687,7 @@ export function NodeFormDialog({
                     />
                   )}
 
-                  <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="grid items-start gap-4 sm:grid-cols-2">
                     <FormField
                       control={form.control}
                       name="traffic_multiplier"
@@ -859,7 +859,7 @@ export function NodeFormDialog({
                     )}
                   />
 
-                  <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="grid items-start gap-4 sm:grid-cols-2">
                     <FormField
                       control={form.control}
                       name="server_log_level"

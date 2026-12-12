@@ -4,7 +4,7 @@ import { Cloud, KeyRound } from "lucide-react"
 import { CopyButton } from "@/components/common/CommonUI"
 import { FormSwitchCard } from "@/components/common/FormControls"
 import { Button } from "@/components/ui/button"
-import { FormControl, FormField, FormItem, FormLabel } from "@/components/ui/form"
+import { FormControl, FormDescription, FormField, FormItem, FormLabel } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
 import {
   Select,
@@ -81,7 +81,7 @@ export function NoneSecuritySection({
 
           {clientTls && (
             <div className="space-y-3 pt-1">
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid items-start gap-3 sm:grid-cols-3">
                 <FormField
                   control={form.control}
                   name="sni"
@@ -114,6 +114,9 @@ export function NoneSecuritySection({
                           {...field}
                         />
                       </FormControl>
+                      <FormDescription className="text-[11px]">
+                        {t("nodes.inbound.fields.clientPortHint")}
+                      </FormDescription>
                     </FormItem>
                   )}
                 />
@@ -190,7 +193,7 @@ export function NoneSecuritySection({
 
       {isAnyTLS && (
         <div className="space-y-3 pt-1">
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid items-start gap-3 sm:grid-cols-3">
             <FormField
               control={form.control}
               name="sni"
@@ -223,6 +226,9 @@ export function NoneSecuritySection({
                       {...field}
                     />
                   </FormControl>
+                  <FormDescription className="text-[11px]">
+                    {t("nodes.inbound.fields.clientPortHint")}
+                  </FormDescription>
                 </FormItem>
               )}
             />
@@ -312,7 +318,7 @@ export function RealitySecuritySection({
           {t("nodes.inbound.fields.generateKeypair")}
         </Button>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid items-start gap-3 sm:grid-cols-2">
         <FormField
           control={form.control}
           name="reality_dest"

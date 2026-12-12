@@ -16,6 +16,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { api, queryKeys } from "@/lib/api"
+import { getUserDisplayName } from "@/lib/format"
 import type { User } from "@/lib/types"
 
 export function UserSubDialog({
@@ -73,7 +74,9 @@ export function UserSubDialog({
         className="flex h-[min(640px,86vh)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
       >
         <DialogHeader className="shrink-0 border-b border-border px-6 pt-5 pr-20 pb-4">
-          <DialogTitle>{t("users.sub.title", { username: user?.username ?? "" })}</DialogTitle>
+          <DialogTitle>
+            {t("users.sub.title", { username: user ? getUserDisplayName(user) : "" })}
+          </DialogTitle>
           <DialogDescription>{t("users.sub.desc")}</DialogDescription>
         </DialogHeader>
 

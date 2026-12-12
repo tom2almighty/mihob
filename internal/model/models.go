@@ -487,28 +487,112 @@ type Certificate struct {
 	UpdatedAt       time.Time         `json:"updated_at"`
 }
 
+const (
+	UserResetCycleNone       = ""
+	UserResetCycleMonthly    = "monthly"
+	UserResetCycleQuarterly  = "quarterly"
+	UserResetCycleSemiannual = "semiannual"
+	UserResetCycleYearly     = "yearly"
+)
+
+func NormalizeUserResetCycle(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case UserResetCycleMonthly, UserResetCycleQuarterly, UserResetCycleSemiannual, UserResetCycleYearly:
+		return strings.ToLower(strings.TrimSpace(v))
+	default:
+		return UserResetCycleNone
+	}
+}
+
 type User struct {
-	ID           int64        `json:"id"`
-	Username     string       `json:"username"`
-	Email        string       `json:"email"`
-	UUID         string       `json:"uuid"`
-	Password     string       `json:"password"`
-	SSKey16      string       `json:"ss_key_16"`
-	SSKey32      string       `json:"ss_key_32"`
-	SubToken     string       `json:"sub_token"`
-	Enabled      bool         `json:"enabled"`
-	AccessPolicy AccessPolicy `json:"access_policy"`
-	TrafficLimit int64        `json:"traffic_limit"`
-	TrafficUsed  int64        `json:"traffic_used"`
-	UploadUsed   int64        `json:"upload_used"`
-	DownloadUsed int64        `json:"download_used"`
-	ExpireAt     *time.Time   `json:"expire_at"`
-	TemplateID   *int64       `json:"template_id"`
-	NodeIDs      []int64      `json:"node_ids"`
-	InboundCount int          `json:"inbound_count"`
-	Remark       string       `json:"remark"`
-	CreatedAt    time.Time    `json:"created_at"`
-	UpdatedAt    time.Time    `json:"updated_at"`
+	ID                int64        `json:"id"`
+	Username          string       `json:"username"`
+	Email             string       `json:"email"`
+	UUID              string       `json:"uuid"`
+	Password          string       `json:"password"`
+	SSKey16           string       `json:"ss_key_16"`
+	SSKey32           string       `json:"ss_key_32"`
+	SubToken          string       `json:"sub_token"`
+	Enabled           bool         `json:"enabled"`
+	AccessPolicy      AccessPolicy `json:"access_policy"`
+	TrafficLimit      int64        `json:"traffic_limit"`
+	TrafficUsed       int64        `json:"traffic_used"`
+	UploadUsed        int64        `json:"upload_used"`
+	DownloadUsed      int64        `json:"download_used"`
+	TrafficResetCycle string       `json:"traffic_reset_cycle"`
+	TrafficResetDay   int          `json:"traffic_reset_day"`
+	LastResetAt       *time.Time   `json:"last_reset_at"`
+	ExpireAt          *time.Time   `json:"expire_at"`
+	TemplateID        *int64       `json:"template_id"`
+	NodeIDs           []int64      `json:"node_ids"`
+	InboundCount      int          `json:"inbound_count"`
+	Remark            string       `json:"remark"`
+	CreatedAt         time.Time    `json:"created_at"`
+	UpdatedAt         time.Time    `json:"updated_at"`
+}
+
+func (u *User) DisplayName() string {
+	if u == nil {
+		return ""
+	}
+	if r := strings.TrimSpace(u.Remark); r != "" {
+		return r
+	}
+	return u.Username
+}
+
+func (u *User) IsQuotaExceeded() bool {
+	return u != nil && u.TrafficLimit > 0 && u.TrafficUsed >= u.TrafficLimit
+}
+
+func (u *User) ShouldResetTraffic(now time.Time, loc *time.Location) bool {
+	if u == nil {
+		return false
+	}
+	cycle := NormalizeUserResetCycle(u.TrafficResetCycle)
+	if cycle == UserResetCycleNone {
+		return false
+	}
+	resetDay := u.TrafficResetDay
+	if resetDay < 1 || resetDay > 31 {
+		resetDay = 1
+	}
+	if loc == nil {
+		loc = time.UTC
+	}
+	nowLoc := now.In(loc)
+	month := nowLoc.Month()
+	switch cycle {
+	case UserResetCycleMonthly:
+		// Every month
+	case UserResetCycleQuarterly:
+		if month != time.January && month != time.April && month != time.July && month != time.October {
+			return false
+		}
+	case UserResetCycleSemiannual:
+		if month != time.January && month != time.July {
+			return false
+		}
+	case UserResetCycleYearly:
+		if month != time.January {
+			return false
+		}
+	default:
+		return false
+	}
+	effectiveDay := min(resetDay, daysInMonth(nowLoc.Year(), month))
+	if nowLoc.Day() != effectiveDay {
+		return false
+	}
+	if u.LastResetAt != nil {
+		lastLoc := u.LastResetAt.In(loc)
+		if lastLoc.Year() == nowLoc.Year() &&
+			lastLoc.Month() == nowLoc.Month() &&
+			lastLoc.Day() == nowLoc.Day() {
+			return false
+		}
+	}
+	return true
 }
 
 func (u *User) IsActive(now time.Time) bool {
@@ -809,19 +893,22 @@ type PublicSubNode struct {
 }
 
 type PublicSubInfo struct {
-	Username     string          `json:"username"`
-	Enabled      bool            `json:"enabled"`
-	Status       string          `json:"status"` // active | expiring | expired | exhausted | disabled
-	TrafficLimit int64           `json:"traffic_limit"`
-	TrafficUsed  int64           `json:"traffic_used"`
-	UploadUsed   int64           `json:"upload_used"`
-	DownloadUsed int64           `json:"download_used"`
-	ExpireAt     *time.Time      `json:"expire_at"`
-	SubURL       string          `json:"sub_url"`
-	DownloadURL  string          `json:"download_url"`
-	RawURL       string          `json:"raw_url"`
-	Nodes        []PublicSubNode `json:"nodes"`
-	YAML         string          `json:"yaml,omitempty"`
+	Username          string          `json:"username"`
+	DisplayName       string          `json:"display_name,omitempty"`
+	Enabled           bool            `json:"enabled"`
+	Status            string          `json:"status"` // active | expiring | expired | exhausted | disabled
+	TrafficLimit      int64           `json:"traffic_limit"`
+	TrafficUsed       int64           `json:"traffic_used"`
+	UploadUsed        int64           `json:"upload_used"`
+	DownloadUsed      int64           `json:"download_used"`
+	TrafficResetCycle string          `json:"traffic_reset_cycle,omitempty"`
+	TrafficResetDay   int             `json:"traffic_reset_day,omitempty"`
+	ExpireAt          *time.Time      `json:"expire_at"`
+	SubURL            string          `json:"sub_url"`
+	DownloadURL       string          `json:"download_url"`
+	RawURL            string          `json:"raw_url"`
+	Nodes             []PublicSubNode `json:"nodes"`
+	YAML              string          `json:"yaml,omitempty"`
 }
 
 // Notification event types

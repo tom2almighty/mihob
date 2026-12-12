@@ -576,7 +576,7 @@ export function InboundFormView({
             <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
               <div className="group-data-[expanded=true]/dialog:mx-auto group-data-[expanded=true]/dialog:w-full group-data-[expanded=true]/dialog:max-w-4xl">
                 <TabsContent value="basic" keepMounted className="mt-0 space-y-4">
-                  <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="grid items-start gap-4 sm:grid-cols-2">
                     <FormField
                       control={form.control}
                       name="protocol"
@@ -643,7 +643,7 @@ export function InboundFormView({
                     />
                   </div>
 
-                  <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="grid items-start gap-4 sm:grid-cols-2">
                     <FormField
                       control={form.control}
                       name="name"

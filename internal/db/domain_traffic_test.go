@@ -128,3 +128,67 @@ func TestDomainTrafficNodeFilterAndDeletedNodeCleanup(t *testing.T) {
 		t.Fatalf("expected deleted node traffic and mapping removed, got tDel=%d dnDel=%d", tDel, dnDel)
 	}
 }
+
+func TestUserRemarkDisplayAndResetPersistence(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer store.Close()
+
+	node := &model.Node{Name: "HK-01", Host: "hk.example.com", Enabled: true}
+	if err := store.CreateNode(node); err != nil {
+		t.Fatalf("CreateNode: %v", err)
+	}
+
+	u := &model.User{
+		Username:          "u_deadbeef",
+		Remark:            "测试用户",
+		Enabled:           true,
+		TrafficLimit:      1024,
+		TrafficResetCycle: model.UserResetCycleQuarterly,
+		TrafficResetDay:   15,
+		AccessPolicy:      model.DefaultAccessPolicy(),
+	}
+	if err := store.CreateUser(u); err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+
+	reloaded, err := store.GetUser(u.ID)
+	if err != nil {
+		t.Fatalf("GetUser: %v", err)
+	}
+	if reloaded.TrafficResetCycle != model.UserResetCycleQuarterly || reloaded.TrafficResetDay != 15 {
+		t.Fatalf("unexpected reset fields: cycle=%q day=%d", reloaded.TrafficResetCycle, reloaded.TrafficResetDay)
+	}
+
+	if err := store.ResetUserTraffic(u.ID); err != nil {
+		t.Fatalf("ResetUserTraffic: %v", err)
+	}
+	reloaded, err = store.GetUser(u.ID)
+	if err != nil {
+		t.Fatalf("GetUser after reset: %v", err)
+	}
+	if reloaded.LastResetAt == nil {
+		t.Fatalf("expected LastResetAt to be set after ResetUserTraffic")
+	}
+
+	now := time.Now().UTC()
+	if err := store.RecordDomainTrafficBatch(node.ID, []DomainTrafficEntry{
+		{UserID: u.ID, Domain: "149.154.167.91", Upload: 50, Download: 150},
+	}, now); err != nil {
+		t.Fatalf("RecordDomainTrafficBatch: %v", err)
+	}
+
+	win, err := ResolveTrafficWindow("7d", "", "", time.UTC, now)
+	if err != nil {
+		t.Fatalf("ResolveTrafficWindow: %v", err)
+	}
+	rep, err := store.QueryDomainTraffic(win, "all", 0, 0, "", 50)
+	if err != nil {
+		t.Fatalf("QueryDomainTraffic: %v", err)
+	}
+	if len(rep.Details) != 1 || rep.Details[0].Username != "测试用户" || rep.Details[0].Domain != "149.154.167.91" {
+		t.Fatalf("expected remark display name and concrete IPv4, got %+v", rep.Details)
+	}
+}

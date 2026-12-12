@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"net"
+	"net/netip"
 	"sort"
 	"strings"
 	"sync"
@@ -75,20 +76,46 @@ func (t *TrafficCollector) SetDomainStatsEnabled(enabled bool) {
 	}
 }
 
+func formatIPTarget(raw string) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", false
+	}
+	if h, _, err := net.SplitHostPort(raw); err == nil && h != "" {
+		raw = h
+	}
+	raw = strings.Trim(raw, "[]")
+	if idx := strings.IndexByte(raw, '%'); idx >= 0 {
+		raw = raw[:idx]
+	}
+	addr, err := netip.ParseAddr(raw)
+	if err != nil {
+		return "", false
+	}
+	addr = addr.Unmap()
+	if addr.Is4() {
+		return addr.String(), true
+	}
+	return netip.PrefixFrom(addr, 64).Masked().String(), true
+}
+
 func extractRootDomain(sniffHost, host, destIP string) string {
 	raw := strings.TrimSpace(sniffHost)
 	if raw == "" {
 		raw = strings.TrimSpace(host)
 	}
 	if raw != "" {
+		if ipTarget, ok := formatIPTarget(raw); ok {
+			return ipTarget
+		}
 		if h, _, err := net.SplitHostPort(raw); err == nil && h != "" {
 			raw = h
 		}
 		raw = strings.Trim(raw, "[]")
 		raw = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(raw)), ".")
 		if raw != "" {
-			if net.ParseIP(raw) != nil {
-				return "_ip_"
+			if ipTarget, ok := formatIPTarget(raw); ok {
+				return ipTarget
 			}
 			if len(raw) <= 253 && !strings.ContainsAny(raw, " \t\r\n/\\") {
 				if root, err := publicsuffix.EffectiveTLDPlusOne(raw); err == nil && root != "" {
@@ -97,6 +124,9 @@ func extractRootDomain(sniffHost, host, destIP string) string {
 				return raw
 			}
 		}
+	}
+	if ipTarget, ok := formatIPTarget(destIP); ok {
+		return ipTarget
 	}
 	if strings.TrimSpace(destIP) != "" {
 		return "_ip_"

@@ -91,7 +91,7 @@ export function StreamTransportSection({
       )}
 
       {network === "ws" && (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid items-start gap-3 sm:grid-cols-2">
           <FormField
             control={form.control}
             name="ws_path"
@@ -178,7 +178,7 @@ export function StreamTransportSection({
 
       {protocol === "vless" && network === "xhttp" && (
         <div className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid items-start gap-3 sm:grid-cols-2">
             <FormField
               control={form.control}
               name="xhttp_path"

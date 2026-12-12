@@ -186,7 +186,7 @@ export function CertFormDialog({
 
               <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
                 <div className="space-y-4">
-                  <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="grid items-start gap-4 sm:grid-cols-2">
                     <FormField
                       control={form.control}
                       name="name"
@@ -242,7 +242,7 @@ export function CertFormDialog({
 
                   {source === "acme" && (
                     <div className="space-y-3 rounded-md border border-border bg-muted/30 p-3">
-                      <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="grid items-start gap-3 sm:grid-cols-2">
                         <FormField
                           control={form.control}
                           name="acme_provider"
@@ -310,7 +310,7 @@ export function CertFormDialog({
                       )}
 
                       {provider === "alidns" && (
-                        <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="grid items-start gap-3 sm:grid-cols-2">
                           <FormField
                             control={form.control}
                             name="ali_access_key"

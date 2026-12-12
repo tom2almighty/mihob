@@ -38,7 +38,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { api, queryKeys } from "@/lib/api"
-import { daysUntil, formatBytes, formatBytesCompact, formatRate } from "@/lib/format"
+import {
+  daysUntil,
+  formatBytes,
+  formatBytesCompact,
+  formatRate,
+  getUserDisplayName,
+} from "@/lib/format"
 import { useNodeTrafficDisplayMode } from "@/lib/trafficDisplay"
 import { PROTOCOL_LABELS, type DashboardRange, type Protocol } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -836,7 +842,7 @@ export function DashboardPage() {
                   className="space-y-1.5 rounded-md border border-border px-3.5 py-2.5"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-sm font-medium">{u.username}</span>
+                    <span className="truncate text-sm font-medium">{getUserDisplayName(u)}</span>
                     <Badge
                       variant={u.enabled ? "secondary" : "destructive"}
                       className="px-1.5 py-0 text-[11px] tabular-nums"

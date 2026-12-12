@@ -13,22 +13,32 @@ func scanUser(row interface{ Scan(...any) error }) (*model.User, error) {
 	var u model.User
 	var enabled int
 	var policyJSON string
+	var lastResetAt sql.NullTime
 	var expireAt sql.NullTime
 	var templateID sql.NullInt64
 	err := row.Scan(
 		&u.ID, &u.Username, &u.Email, &u.UUID, &u.Password,
 		&u.SSKey16, &u.SSKey32, &u.SubToken, &enabled, &policyJSON,
 		&u.TrafficLimit, &u.TrafficUsed, &u.UploadUsed, &u.DownloadUsed,
+		&u.TrafficResetCycle, &u.TrafficResetDay, &lastResetAt,
 		&expireAt, &templateID, &u.Remark, &u.CreatedAt, &u.UpdatedAt,
 	)
 	if err != nil {
 		return nil, err
 	}
 	u.Enabled = enabled == 1
+	u.TrafficResetCycle = model.NormalizeUserResetCycle(u.TrafficResetCycle)
+	if u.TrafficResetDay < 1 || u.TrafficResetDay > 31 {
+		u.TrafficResetDay = 1
+	}
 	if policyJSON != "" && policyJSON != "{}" {
 		_ = json.Unmarshal([]byte(policyJSON), &u.AccessPolicy)
 	}
 	u.AccessPolicy.Normalize()
+	if lastResetAt.Valid {
+		t := lastResetAt.Time
+		u.LastResetAt = &t
+	}
 	if expireAt.Valid {
 		t := expireAt.Time
 		u.ExpireAt = &t
@@ -44,6 +54,7 @@ func scanUser(row interface{ Scan(...any) error }) (*model.User, error) {
 const userSelectSQL = `
 SELECT id, username, email, uuid, password, ss_key_16, ss_key_32, sub_token,
        enabled, access_policy, traffic_limit, traffic_used, upload_used, download_used,
+       traffic_reset_cycle, traffic_reset_day, last_reset_at,
        expire_at, template_id, remark, created_at, updated_at
 FROM users
 `
@@ -217,12 +228,17 @@ func (s *Store) CreateUser(u *model.User) error {
 		return err
 	}
 
+	u.TrafficResetCycle = model.NormalizeUserResetCycle(u.TrafficResetCycle)
+	if u.TrafficResetDay < 1 || u.TrafficResetDay > 31 {
+		u.TrafficResetDay = 1
+	}
+
 	res, err := s.db.Exec(
 		`INSERT INTO users(username, email, uuid, password, ss_key_16, ss_key_32, sub_token,
-		 enabled, access_policy, traffic_limit, expire_at, template_id, remark, created_at, updated_at)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 enabled, access_policy, traffic_limit, traffic_reset_cycle, traffic_reset_day, expire_at, template_id, remark, created_at, updated_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		u.Username, u.Email, u.UUID, u.Password, u.SSKey16, u.SSKey32, u.SubToken,
-		boolToInt(u.Enabled), string(policyBytes), u.TrafficLimit, u.ExpireAt, u.TemplateID, u.Remark, now, now,
+		boolToInt(u.Enabled), string(policyBytes), u.TrafficLimit, u.TrafficResetCycle, u.TrafficResetDay, u.ExpireAt, u.TemplateID, u.Remark, now, now,
 	)
 	if err != nil {
 		return err
@@ -260,9 +276,14 @@ func (s *Store) UpdateUser(u *model.User) ([]int64, error) {
 		return nil, err
 	}
 
+	u.TrafficResetCycle = model.NormalizeUserResetCycle(u.TrafficResetCycle)
+	if u.TrafficResetDay < 1 || u.TrafficResetDay > 31 {
+		u.TrafficResetDay = 1
+	}
+
 	_, err = s.db.Exec(
-		`UPDATE users SET username=?, email=?, enabled=?, access_policy=?, traffic_limit=?, expire_at=?, template_id=?, remark=?, updated_at=? WHERE id=?`,
-		u.Username, u.Email, boolToInt(u.Enabled), string(policyBytes), u.TrafficLimit, u.ExpireAt, u.TemplateID, u.Remark, time.Now().UTC(), u.ID,
+		`UPDATE users SET username=?, email=?, enabled=?, access_policy=?, traffic_limit=?, traffic_reset_cycle=?, traffic_reset_day=?, expire_at=?, template_id=?, remark=?, updated_at=? WHERE id=?`,
+		u.Username, u.Email, boolToInt(u.Enabled), string(policyBytes), u.TrafficLimit, u.TrafficResetCycle, u.TrafficResetDay, u.ExpireAt, u.TemplateID, u.Remark, time.Now().UTC(), u.ID,
 	)
 	if err != nil {
 		return nil, err
@@ -299,9 +320,10 @@ func (s *Store) DeleteUser(id int64) ([]int64, error) {
 }
 
 func (s *Store) ResetUserTraffic(id int64) error {
+	now := time.Now().UTC()
 	_, err := s.db.Exec(
-		`UPDATE users SET traffic_used=0, upload_used=0, download_used=0, updated_at=? WHERE id=?`,
-		time.Now().UTC(), id,
+		`UPDATE users SET traffic_used=0, upload_used=0, download_used=0, last_reset_at=?, updated_at=? WHERE id=?`,
+		now, now, id,
 	)
 	return err
 }

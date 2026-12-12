@@ -168,7 +168,7 @@ func (s *Store) QueryDomainTraffic(
 		`SELECT t.domain, t.node_id, COALESCE(n.name, dn.name, '#' || t.node_id),
 		        CASE WHEN n.id IS NOT NULL THEN 1 ELSE 0 END AS node_exists,
 		        COALESCE(n.enabled, 0), n.expire_at,
-		        t.user_id, COALESCE(u.username, CASE WHEN t.user_id > 0 THEN '#' || t.user_id ELSE '' END),
+		        t.user_id, COALESCE(NULLIF(TRIM(u.remark), ''), u.username, CASE WHEN t.user_id > 0 THEN '#' || t.user_id ELSE '' END),
 		        SUM(t.upload) AS up_sum, SUM(t.download) AS down_sum
 		 FROM traffic_domain_daily t
 		 LEFT JOIN nodes n ON n.id = t.node_id

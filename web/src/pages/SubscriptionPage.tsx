@@ -56,12 +56,13 @@ export function SubscriptionPage() {
   })
 
   const info = query.data
+  const displayName = info ? info.display_name || info.username : ""
   const days = info ? daysUntil(info.expire_at) : null
   const onlineCount = info ? info.nodes.filter((n) => n.online).length : 0
   const remainingBytes =
     info && info.traffic_limit > 0 ? Math.max(0, info.traffic_limit - info.traffic_used) : null
   const clashImportURL = info
-    ? `clash://install-config?url=${encodeURIComponent(info.raw_url || info.sub_url)}&name=${encodeURIComponent(`${siteTitle || "profile"}-${info.username}`)}`
+    ? `clash://install-config?url=${encodeURIComponent(info.raw_url || info.sub_url)}&name=${encodeURIComponent(`${siteTitle || "profile"}-${displayName}`)}`
     : ""
 
   return (
@@ -132,7 +133,7 @@ export function SubscriptionPage() {
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2.5">
                       <CardTitle className="text-xl tracking-tight">
-                        {t("subPage.pageTitle", { username: info.username })}
+                        {t("subPage.pageTitle", { username: displayName })}
                       </CardTitle>
                       {(() => {
                         const badge = getStatusBadge(info.status, t)

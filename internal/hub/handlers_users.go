@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mihob/mihob/internal/crypto"
 	"github.com/mihob/mihob/internal/db"
 	"github.com/mihob/mihob/internal/mihomogen"
 	"github.com/mihob/mihob/internal/model"
@@ -44,14 +45,16 @@ func (s *Server) handleReorderUsers(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Username     string              `json:"username"`
-		Email        string              `json:"email"`
-		Enabled      *bool               `json:"enabled"`
-		AccessPolicy *model.AccessPolicy `json:"access_policy"`
-		TrafficLimit int64               `json:"traffic_limit"`
-		ExpireAt     *time.Time          `json:"expire_at"`
-		TemplateID   *int64              `json:"template_id"`
-		Remark       string              `json:"remark"`
+		Username          string              `json:"username"`
+		Email             string              `json:"email"`
+		Enabled           *bool               `json:"enabled"`
+		AccessPolicy      *model.AccessPolicy `json:"access_policy"`
+		TrafficLimit      int64               `json:"traffic_limit"`
+		TrafficResetCycle string              `json:"traffic_reset_cycle"`
+		TrafficResetDay   *int                `json:"traffic_reset_day"`
+		ExpireAt          *time.Time          `json:"expire_at"`
+		TemplateID        *int64              `json:"template_id"`
+		Remark            string              `json:"remark"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -59,12 +62,15 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Username = strings.TrimSpace(req.Username)
 	if req.Username == "" {
-		writeError(w, http.StatusBadRequest, "username is required")
-		return
+		req.Username = "u_" + crypto.RandomHex(4)
 	}
 	enabled := true
 	if req.Enabled != nil {
 		enabled = *req.Enabled
+	}
+	resetDay := 1
+	if req.TrafficResetDay != nil && *req.TrafficResetDay >= 1 && *req.TrafficResetDay <= 31 {
+		resetDay = *req.TrafficResetDay
 	}
 	policy := model.DefaultAccessPolicy()
 	if req.AccessPolicy != nil {
@@ -83,14 +89,16 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	u := &model.User{
-		Username:     req.Username,
-		Email:        strings.TrimSpace(req.Email),
-		Enabled:      enabled,
-		AccessPolicy: policy,
-		TrafficLimit: req.TrafficLimit,
-		ExpireAt:     req.ExpireAt,
-		TemplateID:   req.TemplateID,
-		Remark:       strings.TrimSpace(req.Remark),
+		Username:          req.Username,
+		Email:             strings.TrimSpace(req.Email),
+		Enabled:           enabled,
+		AccessPolicy:      policy,
+		TrafficLimit:      req.TrafficLimit,
+		TrafficResetCycle: model.NormalizeUserResetCycle(req.TrafficResetCycle),
+		TrafficResetDay:   resetDay,
+		ExpireAt:          req.ExpireAt,
+		TemplateID:        req.TemplateID,
+		Remark:            strings.TrimSpace(req.Remark),
 	}
 	if err := s.store.CreateUser(u); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -115,14 +123,16 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	oldPolicy := existing.AccessPolicy
 
 	var req struct {
-		Username     string              `json:"username"`
-		Email        string              `json:"email"`
-		Enabled      *bool               `json:"enabled"`
-		AccessPolicy *model.AccessPolicy `json:"access_policy"`
-		TrafficLimit int64               `json:"traffic_limit"`
-		ExpireAt     *time.Time          `json:"expire_at"`
-		TemplateID   *int64              `json:"template_id"`
-		Remark       string              `json:"remark"`
+		Username          string              `json:"username"`
+		Email             string              `json:"email"`
+		Enabled           *bool               `json:"enabled"`
+		AccessPolicy      *model.AccessPolicy `json:"access_policy"`
+		TrafficLimit      int64               `json:"traffic_limit"`
+		TrafficResetCycle *string             `json:"traffic_reset_cycle"`
+		TrafficResetDay   *int                `json:"traffic_reset_day"`
+		ExpireAt          *time.Time          `json:"expire_at"`
+		TemplateID        *int64              `json:"template_id"`
+		Remark            string              `json:"remark"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -145,6 +155,12 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		existing.AccessPolicy = policy
 	}
 	existing.TrafficLimit = req.TrafficLimit
+	if req.TrafficResetCycle != nil {
+		existing.TrafficResetCycle = model.NormalizeUserResetCycle(*req.TrafficResetCycle)
+	}
+	if req.TrafficResetDay != nil && *req.TrafficResetDay >= 1 && *req.TrafficResetDay <= 31 {
+		existing.TrafficResetDay = *req.TrafficResetDay
+	}
 	existing.ExpireAt = req.ExpireAt
 	if req.TemplateID != nil {
 		tmpl, err := s.store.GetTemplate(*req.TemplateID)
@@ -783,18 +799,21 @@ func (s *Server) handlePublicSubInfo(w http.ResponseWriter, r *http.Request) {
 
 	subURL := fmt.Sprintf("%s/%s/%s", s.resolvePublicURL(r), s.currentSubPath(), u.SubToken)
 	info := model.PublicSubInfo{
-		Username:     u.Username,
-		Enabled:      u.Enabled,
-		Status:       status,
-		TrafficLimit: u.TrafficLimit,
-		TrafficUsed:  u.TrafficUsed,
-		UploadUsed:   u.UploadUsed,
-		DownloadUsed: u.DownloadUsed,
-		ExpireAt:     u.ExpireAt,
-		SubURL:       subURL,
-		DownloadURL:  subURL + "?download=1",
-		RawURL:       subURL + "?raw=1",
-		Nodes:        nodesOut,
+		Username:          u.Username,
+		DisplayName:       u.DisplayName(),
+		Enabled:           u.Enabled,
+		Status:            status,
+		TrafficLimit:      u.TrafficLimit,
+		TrafficUsed:       u.TrafficUsed,
+		UploadUsed:        u.UploadUsed,
+		DownloadUsed:      u.DownloadUsed,
+		TrafficResetCycle: u.TrafficResetCycle,
+		TrafficResetDay:   u.TrafficResetDay,
+		ExpireAt:          u.ExpireAt,
+		SubURL:            subURL,
+		DownloadURL:       subURL + "?download=1",
+		RawURL:            subURL + "?raw=1",
+		Nodes:             nodesOut,
 	}
 
 	if u.IsActive(now) {

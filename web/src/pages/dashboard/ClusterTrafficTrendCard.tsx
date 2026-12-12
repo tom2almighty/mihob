@@ -42,7 +42,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { api, queryKeys } from "@/lib/api"
-import { formatBytes, formatBytesCompact } from "@/lib/format"
+import { formatBytes, formatBytesCompact, getUserDisplayName } from "@/lib/format"
 import type {
   DashboardRange,
   DashboardTrafficDimension,
@@ -187,7 +187,7 @@ export function ClusterTrafficTrendCard({
   className?: string
 }) {
   const { t } = useTranslation()
-  const [chartType, setChartType] = useState<TrendChartType>("line")
+  const [chartType, setChartType] = useState<TrendChartType>("bar")
   const [dimension, setDimension] = useState<TrendDimension>("cluster")
   const [metric, setMetric] = useState<TrendTrafficMetric>("total")
   const [selectedNodeIds, setSelectedNodeIds] = useState<number[]>([])
@@ -299,7 +299,7 @@ export function ClusterTrafficTrendCard({
       }
     }
     for (const u of allUsersQuery.data ?? []) {
-      nameMap.set(u.id, u.username)
+      nameMap.set(u.id, getUserDisplayName(u))
     }
     return Array.from(nameMap.entries())
       .map(([id, name]) => ({

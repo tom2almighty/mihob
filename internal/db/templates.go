@@ -492,7 +492,7 @@ func (s *Store) QueryUserTrafficByRange(w TrafficWindow, limit int) ([]model.Use
 	conds, args = appendWindowBucketConds(conds, args, "t.bucket", w)
 	args = append(args, limit)
 	rows, err := s.db.Query(
-		`SELECT t.user_id, COALESCE(u.username, '#' || t.user_id),
+		`SELECT t.user_id, COALESCE(NULLIF(TRIM(u.remark), ''), u.username, '#' || t.user_id),
 		        SUM(t.upload) AS up_sum, SUM(t.download) AS down_sum
 		 FROM traffic_user_hourly t
 		 LEFT JOIN users u ON u.id = t.user_id
@@ -577,7 +577,7 @@ func (s *Store) queryEntityTrafficSeries(kind string, w TrafficWindow, buckets [
 		tableName = "traffic_user_hourly"
 		idCol = "user_id"
 		joinSQL = "LEFT JOIN users u ON u.id = t.user_id"
-		nameExpr = "COALESCE(u.username, '#' || t.user_id)"
+		nameExpr = "COALESCE(NULLIF(TRIM(u.remark), ''), u.username, '#' || t.user_id)"
 	} else {
 		tableName = "traffic_hourly"
 		idCol = "node_id"
@@ -682,7 +682,7 @@ func (s *Store) queryEntityTrafficSeries(kind string, w TrafficWindow, buckets [
 			}
 			var name string
 			if kind == "user" {
-				_ = s.db.QueryRow(`SELECT username FROM users WHERE id = ?`, id).Scan(&name)
+				_ = s.db.QueryRow(`SELECT COALESCE(NULLIF(TRIM(remark), ''), username) FROM users WHERE id = ?`, id).Scan(&name)
 			} else {
 				_ = s.db.QueryRow(
 					`SELECT COALESCE((SELECT name FROM nodes WHERE id = ?), (SELECT name FROM deleted_nodes WHERE id = ?), '')`,
@@ -833,8 +833,8 @@ func (s *Store) QueryUserNodeTrafficSeries(w TrafficWindow, buckets []string, us
 			fixedVal = nodeID
 			splitCol = "user_id"
 			joinSQL = "LEFT JOIN users u ON u.id = t.user_id"
-			nameExpr = "COALESCE(u.username, '#' || t.user_id)"
-			lookupSQL = "SELECT username FROM users WHERE id = ?"
+			nameExpr = "COALESCE(NULLIF(TRIM(u.remark), ''), u.username, '#' || t.user_id)"
+			lookupSQL = "SELECT COALESCE(NULLIF(TRIM(remark), ''), username) FROM users WHERE id = ?"
 		}
 
 		conds := []string{fmt.Sprintf("t.%s = ?", fixedCol), fmt.Sprintf("t.%s > 0", splitCol)}
@@ -920,7 +920,7 @@ func (s *Store) QueryUserNodeTrafficSeries(w TrafficWindow, buckets []string, us
 		conds, args = appendWindowBucketConds(conds, args, "t.bucket", w)
 		query := fmt.Sprintf(
 			`SELECT t.user_id, t.node_id,
-			        COALESCE(u.username, '#' || t.user_id),
+			        COALESCE(NULLIF(TRIM(u.remark), ''), u.username, '#' || t.user_id),
 			        COALESCE(n.name, dn.name, '#' || t.node_id),
 			        t.bucket, t.upload, t.download
 			 FROM traffic_user_node_hourly t
@@ -1087,7 +1087,7 @@ func (s *Store) QueryTrafficBreakdownWithFilter(w TrafficWindow, nodeFilter stri
 	var unArgs []any
 	unConds, unArgs = appendWindowBucketConds(unConds, unArgs, "t.bucket", w)
 	unRows, err := s.db.Query(
-		`SELECT t.user_id, COALESCE(u.username, '#' || t.user_id),
+		`SELECT t.user_id, COALESCE(NULLIF(TRIM(u.remark), ''), u.username, '#' || t.user_id),
 		        COALESCE(u.traffic_limit, 0), COALESCE(u.traffic_used, 0),
 		        t.node_id, COALESCE(n.name, dn.name, '#' || t.node_id),
 		        CASE WHEN n.id IS NOT NULL THEN 1 ELSE 0 END AS node_exists,
@@ -1227,7 +1227,7 @@ func (s *Store) QueryTrafficBreakdownWithFilter(w TrafficWindow, nodeFilter stri
 		var uArgs []any
 		uConds, uArgs = appendWindowBucketConds(uConds, uArgs, "t.bucket", w)
 		uRows, err := s.db.Query(
-			`SELECT t.user_id, COALESCE(u.username, '#' || t.user_id),
+			`SELECT t.user_id, COALESCE(NULLIF(TRIM(u.remark), ''), u.username, '#' || t.user_id),
 			        COALESCE(u.traffic_limit, 0), COALESCE(u.traffic_used, 0),
 			        SUM(t.upload) AS up_sum, SUM(t.download) AS down_sum
 			 FROM traffic_user_hourly t
@@ -1374,7 +1374,7 @@ func (s *Store) queryTrafficBreakdownRecords(w TrafficWindow, nodeFilter string,
 		var userArgs []any
 		userConds, userArgs = appendWindowBucketConds(userConds, userArgs, "t.bucket", w)
 		userRows, err := s.db.Query(
-			`SELECT t.bucket, t.user_id, COALESCE(u.username, '#' || t.user_id),
+			`SELECT t.bucket, t.user_id, COALESCE(NULLIF(TRIM(u.remark), ''), u.username, '#' || t.user_id),
 			        CASE WHEN n.id IS NOT NULL THEN 1 ELSE 0 END AS node_exists,
 			        COALESCE(n.enabled, 0), n.expire_at,
 			        t.upload, t.download
@@ -1435,7 +1435,7 @@ func (s *Store) queryTrafficBreakdownRecords(w TrafficWindow, nodeFilter string,
 		var userArgs []any
 		userConds, userArgs = appendWindowBucketConds(userConds, userArgs, "t.bucket", w)
 		userRows, err := s.db.Query(
-			`SELECT t.bucket, t.user_id, COALESCE(u.username, '#' || t.user_id),
+			`SELECT t.bucket, t.user_id, COALESCE(NULLIF(TRIM(u.remark), ''), u.username, '#' || t.user_id),
 			        t.upload, t.download
 			 FROM traffic_user_hourly t
 			 LEFT JOIN users u ON u.id = t.user_id

@@ -207,7 +207,7 @@ export function ChannelFormDialog({
         </DialogHeader>
 
         <div className="flex-1 space-y-5 overflow-y-auto px-6 py-4">
-          <div className="grid gap-4 sm:grid-cols-12">
+          <div className="grid items-start gap-4 sm:grid-cols-12">
             <div className="space-y-1.5 sm:col-span-5">
               <Label htmlFor="ch-name">{t("notifications.channels.name")}</Label>
               <Input
@@ -277,7 +277,7 @@ export function ChannelFormDialog({
                     placeholder="123456789:ABCdefGHIjklMNO..."
                   />
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid items-start gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="tg-chats">{t("notifications.wizard.tgChats")}</Label>
                     <Input
@@ -312,7 +312,7 @@ export function ChannelFormDialog({
 
             {provider === "bark" && (
               <>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid items-start gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="bark-key">{t("notifications.wizard.barkKey")}</Label>
                     <Input
@@ -333,7 +333,7 @@ export function ChannelFormDialog({
                     />
                   </div>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid items-start gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="bark-group">{t("notifications.wizard.barkGroup")}</Label>
                     <Input
@@ -380,7 +380,7 @@ export function ChannelFormDialog({
                     {t("notifications.wizard.discordWebhookHint")}
                   </p>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid items-start gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="dc-id">{t("notifications.wizard.discordId")}</Label>
                     <Input
@@ -415,7 +415,7 @@ export function ChannelFormDialog({
                     placeholder="https://hooks.example.com/notify"
                   />
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid items-start gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label>{t("notifications.wizard.genericTemplate")}</Label>
                     <Select
@@ -452,7 +452,7 @@ export function ChannelFormDialog({
                   </div>
                 </div>
                 {generic.template === "json" && (
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="grid items-start gap-3 sm:grid-cols-2">
                     <div className="space-y-1.5">
                       <Label htmlFor="gen-title-key">
                         {t("notifications.wizard.genericTitleKey")}
@@ -480,7 +480,7 @@ export function ChannelFormDialog({
 
             {provider === "smtp" && (
               <>
-                <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid items-start gap-3 sm:grid-cols-3">
                   <div className="space-y-1.5 sm:col-span-2">
                     <Label htmlFor="smtp-host">{t("notifications.wizard.smtpHost")}</Label>
                     <Input
@@ -500,7 +500,7 @@ export function ChannelFormDialog({
                     />
                   </div>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid items-start gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="smtp-user">{t("notifications.wizard.smtpUser")}</Label>
                     <Input
@@ -521,7 +521,7 @@ export function ChannelFormDialog({
                     />
                   </div>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid items-start gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="smtp-from">{t("notifications.wizard.smtpFrom")}</Label>
                     <Input

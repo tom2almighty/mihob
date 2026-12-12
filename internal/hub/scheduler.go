@@ -113,15 +113,35 @@ func (s *Scheduler) tickTrafficPrune() {
 
 func (s *Scheduler) tickExpirationAndResets() {
 	now := time.Now().UTC()
+	_, loc := s.store.GetEffectiveLocation()
 
-	// 1. Check user expirations
+	// 1. Check user periodic traffic resets and expirations
 	users, err := s.store.ListUsers()
 	if err == nil {
 		nodesToSync := map[int64][]string{}
-		for _, u := range users {
+		nodesToRestore := map[int64]struct{}{}
+		for i := range users {
+			u := users[i]
+			if u.Enabled && (u.ExpireAt == nil || !now.After(*u.ExpireAt)) && u.ShouldResetTraffic(now, loc) {
+				wasExhausted := u.IsQuotaExceeded()
+				if resetErr := s.store.ResetUserTraffic(u.ID); resetErr == nil {
+					log.Printf("[scheduler] periodic (%s) traffic reset for user %s (%s)", u.TrafficResetCycle, u.DisplayName(), u.Username)
+					u.TrafficUsed = 0
+					u.UploadUsed = 0
+					u.DownloadUsed = 0
+					resetTime := now
+					u.LastResetAt = &resetTime
+					if wasExhausted {
+						for _, nid := range u.NodeIDs {
+							nodesToRestore[nid] = struct{}{}
+						}
+					}
+				}
+			}
+
 			active := u.IsActive(now)
 			if prev, exists := s.knownActive[u.ID]; exists && prev && !active {
-				log.Printf("[scheduler] user %s became inactive (expired/quota), revoking on %d nodes", u.Username, len(u.NodeIDs))
+				log.Printf("[scheduler] user %s became inactive (expired/quota), revoking on %d nodes", u.DisplayName(), len(u.NodeIDs))
 				for _, nid := range u.NodeIDs {
 					nodesToSync[nid] = append(nodesToSync[nid], u.Username, u.UUID)
 				}
@@ -129,13 +149,22 @@ func (s *Scheduler) tickExpirationAndResets() {
 			s.knownActive[u.ID] = active
 		}
 		for nid, idents := range nodesToSync {
-			_ = s.ws.PushConfigToNode(nid)
-			_ = s.ws.KickUsersOnNode(nid, idents)
+			delete(nodesToRestore, nid)
+			if s.ws != nil {
+				_ = s.ws.PushConfigToNode(nid)
+				_ = s.ws.KickUsersOnNode(nid, idents)
+			}
+		}
+		if len(nodesToRestore) > 0 && s.ws != nil {
+			restoreIDs := make([]int64, 0, len(nodesToRestore))
+			for nid := range nodesToRestore {
+				restoreIDs = append(restoreIDs, nid)
+			}
+			s.ws.PushConfigToNodes(restoreIDs)
 		}
 	}
 
 	// 2. Check node auto-renew, expiration, grace-period cleanup, and monthly traffic reset day
-	_, loc := s.store.GetEffectiveLocation()
 	expireDeleteDays := 0
 	if st, stErr := s.store.GetSystemSettings(); stErr == nil && st != nil && st.NodeExpireDeleteDays > 0 {
 		expireDeleteDays = st.NodeExpireDeleteDays

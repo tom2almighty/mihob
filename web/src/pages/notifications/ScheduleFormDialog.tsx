@@ -181,7 +181,7 @@ export function ScheduleFormDialog({
           </div>
 
           <div className="space-y-3 rounded-lg border border-border bg-muted/20 p-3.5">
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid items-start gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label>{t("notifications.schedules.frequency")}</Label>
                 <Select
@@ -211,7 +211,11 @@ export function ScheduleFormDialog({
               </div>
             </div>
 
-            <div className={frequency === "daily" ? "space-y-1.5" : "grid gap-3 sm:grid-cols-2"}>
+            <div
+              className={
+                frequency === "daily" ? "space-y-1.5" : "grid items-start gap-3 sm:grid-cols-2"
+              }
+            >
               {frequency === "weekly" && (
                 <div className="space-y-1.5">
                   <Label>{t("notifications.schedules.weekday")}</Label>
@@ -291,7 +295,7 @@ export function ScheduleFormDialog({
               </label>
 
               {includeNodeTraffic && (
-                <div className="grid gap-3 pl-6 pt-1 sm:grid-cols-2">
+                <div className="grid items-start gap-3 pl-6 pt-1 sm:grid-cols-2">
                   <div className="space-y-1">
                     <Label className="text-[11px] text-muted-foreground">
                       {t("notifications.schedules.trafficMode")}

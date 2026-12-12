@@ -86,7 +86,12 @@ function SidebarNavItem({
       )}
     >
       <Icon className="size-4 shrink-0" />
-      <span className={cn("ml-2.5 min-w-0 truncate whitespace-nowrap", collapsed && "hidden")}>
+      <span
+        className={cn(
+          "min-w-0 overflow-hidden truncate whitespace-nowrap transition-opacity duration-150 motion-reduce:transition-none",
+          collapsed ? "ml-0 w-0 opacity-0" : "ml-2.5 flex-1 opacity-100"
+        )}
+      >
         {label}
       </span>
     </NavLink>
@@ -270,8 +275,8 @@ function SidebarFooter({
       </span>
       <span
         className={cn(
-          "ml-2 min-w-0 flex-1 items-center justify-between overflow-hidden whitespace-nowrap",
-          collapsed ? "hidden" : "flex"
+          "flex min-w-0 items-center justify-between overflow-hidden whitespace-nowrap transition-opacity duration-150 motion-reduce:transition-none",
+          collapsed ? "ml-0 w-0 opacity-0" : "ml-2 flex-1 opacity-100"
         )}
       >
         <span className="truncate text-sm font-medium">{username}</span>
@@ -393,7 +398,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Desktop Collapsible Sidebar */}
       <aside
         className={cn(
-          "sticky top-0 hidden h-screen shrink-0 flex-col overflow-x-hidden border-r border-sidebar-border/80 bg-sidebar dark:border-sidebar-border/55 lg:flex",
+          "sticky top-0 hidden h-screen shrink-0 flex-col overflow-x-hidden border-r border-sidebar-border/80 bg-sidebar transition-[width] duration-200 ease-out motion-reduce:transition-none dark:border-sidebar-border/55 lg:flex",
           collapsed ? "w-16" : "w-60"
         )}
       >
@@ -405,14 +410,14 @@ export function AppShell({ children }: { children: ReactNode }) {
         >
           <div
             className={cn(
-              "min-w-0 flex-1 items-center gap-2.5 overflow-hidden pl-1",
-              collapsed ? "hidden" : "flex"
+              "flex min-w-0 items-center gap-2.5 overflow-hidden transition-opacity duration-150 motion-reduce:transition-none",
+              collapsed ? "pointer-events-none w-0 opacity-0" : "flex-1 pl-1 opacity-100"
             )}
           >
             <div className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
               <BrandMark className="size-4" />
             </div>
-            <span className="truncate text-base font-semibold tracking-tight text-sidebar-foreground">
+            <span className="truncate whitespace-nowrap text-base font-semibold tracking-tight text-sidebar-foreground">
               {brandTitle}
             </span>
           </div>

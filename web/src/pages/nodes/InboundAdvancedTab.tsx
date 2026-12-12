@@ -39,7 +39,7 @@ export function InboundAdvancedTab({
         <div className="text-xs font-medium text-foreground">
           {t("nodes.inbound.advanced.commonTitle")}
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid items-start gap-3 sm:grid-cols-2">
           <FormField
             control={form.control}
             name="port_range"

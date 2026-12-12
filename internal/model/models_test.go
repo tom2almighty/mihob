@@ -90,3 +90,54 @@ func TestAdvanceExpireAtAndNodeActive(t *testing.T) {
 		t.Fatalf("valid node should be active and normal")
 	}
 }
+
+func TestUserShouldResetTrafficAndDisplayName(t *testing.T) {
+	u := &User{Username: "u_1234abcd", Remark: "  张三  "}
+	if got := u.DisplayName(); got != "张三" {
+		t.Fatalf("DisplayName() = %q, want 张三", got)
+	}
+	uNoRemark := &User{Username: "u_1234abcd"}
+	if got := uNoRemark.DisplayName(); got != "u_1234abcd" {
+		t.Fatalf("DisplayName() fallback = %q, want u_1234abcd", got)
+	}
+
+	// Monthly with day 31 clamped to Feb 28 (2025)
+	monthly := &User{TrafficResetCycle: UserResetCycleMonthly, TrafficResetDay: 31}
+	feb28 := time.Date(2025, 2, 28, 10, 0, 0, 0, time.UTC)
+	if !monthly.ShouldResetTraffic(feb28, time.UTC) {
+		t.Fatalf("expected monthly reset on Feb 28 for reset_day=31")
+	}
+	// Same-day dedupe via LastResetAt
+	lastSameDay := time.Date(2025, 2, 28, 0, 5, 0, 0, time.UTC)
+	monthly.LastResetAt = &lastSameDay
+	if monthly.ShouldResetTraffic(feb28, time.UTC) {
+		t.Fatalf("should not reset twice on the same day")
+	}
+
+	// Quarterly: Jan, Apr, Jul, Oct
+	quarterly := &User{TrafficResetCycle: UserResetCycleQuarterly, TrafficResetDay: 1}
+	if !quarterly.ShouldResetTraffic(time.Date(2025, 4, 1, 8, 0, 0, 0, time.UTC), time.UTC) {
+		t.Fatalf("expected quarterly reset on Apr 1")
+	}
+	if quarterly.ShouldResetTraffic(time.Date(2025, 5, 1, 8, 0, 0, 0, time.UTC), time.UTC) {
+		t.Fatalf("quarterly must not reset in May")
+	}
+
+	// Semiannual: Jan, Jul
+	semi := &User{TrafficResetCycle: UserResetCycleSemiannual, TrafficResetDay: 15}
+	if !semi.ShouldResetTraffic(time.Date(2025, 7, 15, 8, 0, 0, 0, time.UTC), time.UTC) {
+		t.Fatalf("expected semiannual reset on Jul 15")
+	}
+	if semi.ShouldResetTraffic(time.Date(2025, 4, 15, 8, 0, 0, 0, time.UTC), time.UTC) {
+		t.Fatalf("semiannual must not reset in Apr")
+	}
+
+	// Yearly: Jan only
+	yearly := &User{TrafficResetCycle: UserResetCycleYearly, TrafficResetDay: 1}
+	if !yearly.ShouldResetTraffic(time.Date(2025, 1, 1, 0, 1, 0, 0, time.UTC), time.UTC) {
+		t.Fatalf("expected yearly reset on Jan 1")
+	}
+	if yearly.ShouldResetTraffic(time.Date(2025, 7, 1, 0, 1, 0, 0, time.UTC), time.UTC) {
+		t.Fatalf("yearly must not reset in Jul")
+	}
+}

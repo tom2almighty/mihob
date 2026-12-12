@@ -47,7 +47,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { api, queryKeys } from "@/lib/api"
-import { daysUntil, formatDateShort } from "@/lib/format"
+import { daysUntil, formatDateShort, getUserDisplayName } from "@/lib/format"
 import type { User } from "@/lib/types"
 import { useDragReorder } from "@/lib/useDragReorder"
 import { cn } from "@/lib/utils"
@@ -69,6 +69,21 @@ function getUserStatus(u: User, t: TFunction): { label: string; className: strin
     return { label: t("users.statusExpiring"), className: "bg-warning/15 text-warning" }
   }
   return { label: t("users.statusActive"), className: "bg-success/15 text-success" }
+}
+
+function getResetCycleShortLabel(cycle: string | undefined, t: TFunction): string | null {
+  switch (cycle) {
+    case "monthly":
+      return t("users.resetCycleShort.monthly")
+    case "quarterly":
+      return t("users.resetCycleShort.quarterly")
+    case "semiannual":
+      return t("users.resetCycleShort.semiannual")
+    case "yearly":
+      return t("users.resetCycleShort.yearly")
+    default:
+      return null
+  }
 }
 
 export function UsersPage() {
@@ -331,9 +346,16 @@ export function UsersPage() {
                     </TableCell>
                     <TableCell>
                       <div className="space-y-0.5">
-                        <div className="font-medium text-foreground">{u.username}</div>
-                        <div className="text-xs text-muted-foreground">
-                          {u.email || u.remark || t("common.noRemark")}
+                        <div className="font-medium text-foreground">{getUserDisplayName(u)}</div>
+                        <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+                          {u.remark?.trim() ? (
+                            <>
+                              <span className="font-mono">{u.username}</span>
+                              {u.email && <span>· {u.email}</span>}
+                            </>
+                          ) : (
+                            <span>{u.email || t("common.noRemark")}</span>
+                          )}
                         </div>
                       </div>
                     </TableCell>
@@ -343,7 +365,21 @@ export function UsersPage() {
                       </Badge>
                     </TableCell>
                     <TableCell>
-                      <TrafficProgress used={u.traffic_used} limit={u.traffic_limit} />
+                      <div className="space-y-1">
+                        <TrafficProgress used={u.traffic_used} limit={u.traffic_limit} />
+                        {(() => {
+                          const cycleLabel = getResetCycleShortLabel(u.traffic_reset_cycle, t)
+                          if (!cycleLabel) return null
+                          return (
+                            <div className="text-[11px] text-muted-foreground tabular-nums">
+                              {t("users.resetSummary", {
+                                cycle: cycleLabel,
+                                day: u.traffic_reset_day || 1,
+                              })}
+                            </div>
+                          )
+                        })()}
+                      </div>
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground tabular-nums">
                       {formatDateShort(u.expire_at, i18n.language)}
@@ -462,8 +498,10 @@ export function UsersPage() {
         open={Boolean(deleting)}
         onOpenChange={(o) => !o && setDeleting(null)}
         title={t("users.deleteTitle")}
-        description={t("users.deleteDesc", { name: deleting?.username ?? "" })}
-        confirmName={deleting?.username}
+        description={t("users.deleteDesc", {
+          name: deleting ? getUserDisplayName(deleting) : "",
+        })}
+        confirmName={deleting ? getUserDisplayName(deleting) : undefined}
         loading={deleteMutation.isPending}
         onConfirm={() => deleting && deleteMutation.mutate(deleting.id)}
       />
@@ -471,7 +509,9 @@ export function UsersPage() {
       <ConfirmActionDialog
         open={Boolean(resettingUser)}
         onOpenChange={(o) => !o && setResettingUser(null)}
-        title={t("users.confirmResetTrafficTitle", { name: resettingUser?.username ?? "" })}
+        title={t("users.confirmResetTrafficTitle", {
+          name: resettingUser ? getUserDisplayName(resettingUser) : "",
+        })}
         description={t("users.confirmResetTrafficDesc")}
         confirmLabel={t("users.confirmResetTrafficAction")}
         variant="destructive"

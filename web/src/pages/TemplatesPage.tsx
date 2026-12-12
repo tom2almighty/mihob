@@ -42,6 +42,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { api, queryKeys } from "@/lib/api"
+import { getUserDisplayName } from "@/lib/format"
 import { formatDateShort } from "@/lib/format"
 import type { RuleSet, Template, TemplateKind } from "@/lib/types"
 import { RuleSetFormDialog } from "./templates/RuleSetFormDialog"
@@ -358,7 +359,7 @@ export function TemplatesPage() {
                     {(usersQuery.data ?? []).map((u) => (
                       <SelectItem key={u.id} value={String(u.id)}>
                         {t("templates.userNodeCount", {
-                          username: u.username,
+                          username: getUserDisplayName(u),
                           count: u.node_ids.length,
                         })}
                       </SelectItem>

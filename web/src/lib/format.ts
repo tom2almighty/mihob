@@ -64,3 +64,8 @@ export function gbToBytes(gb: number): number {
   if (!gb || gb <= 0) return 0
   return Math.round(gb * GB)
 }
+
+export function getUserDisplayName(user: { username: string; remark?: string | null }): string {
+  const remark = user.remark?.trim()
+  return remark || user.username
+}

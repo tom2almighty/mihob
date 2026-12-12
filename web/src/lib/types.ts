@@ -477,6 +477,8 @@ export interface AccessPolicy {
   exclude_inbound_ids?: number[]
 }
 
+export type UserTrafficResetCycle = "" | "monthly" | "quarterly" | "semiannual" | "yearly"
+
 export interface User {
   id: number
   username: string
@@ -492,6 +494,9 @@ export interface User {
   traffic_used: number
   upload_used: number
   download_used: number
+  traffic_reset_cycle: UserTrafficResetCycle | string
+  traffic_reset_day: number
+  last_reset_at: string | null
   expire_at: string | null
   template_id: number | null
   node_ids: number[]
@@ -884,12 +889,15 @@ export interface PublicSubNode {
 
 export interface PublicSubInfo {
   username: string
+  display_name?: string
   enabled: boolean
   status: "active" | "expiring" | "expired" | "exhausted" | "disabled"
   traffic_limit: number
   traffic_used: number
   upload_used: number
   download_used: number
+  traffic_reset_cycle?: string
+  traffic_reset_day?: number
   expire_at: string | null
   sub_url: string
   download_url: string
