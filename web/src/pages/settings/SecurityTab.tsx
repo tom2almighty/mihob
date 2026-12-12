@@ -108,7 +108,11 @@ export function SecurityTab() {
       </div>
 
       <Form {...form}>
-        <form onSubmit={form.handleSubmit((v) => pwMutation.mutate(v))} className="space-y-5">
+        <form
+          noValidate
+          onSubmit={form.handleSubmit((v) => pwMutation.mutate(v))}
+          className="space-y-5"
+        >
           <FormField
             control={form.control}
             name="old_password"

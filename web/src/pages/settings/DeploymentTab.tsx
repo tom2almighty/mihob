@@ -117,7 +117,11 @@ export function DeploymentTab() {
         </div>
       ) : (
         <Form {...form}>
-          <form onSubmit={form.handleSubmit((v) => saveMutation.mutate(v))} className="space-y-5">
+          <form
+            noValidate
+            onSubmit={form.handleSubmit((v) => saveMutation.mutate(v))}
+            className="space-y-5"
+          >
             <FormField
               control={form.control}
               name="agent_image"

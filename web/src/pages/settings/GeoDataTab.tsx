@@ -152,7 +152,11 @@ export function GeoDataTab() {
         </div>
       ) : (
         <Form {...form}>
-          <form onSubmit={form.handleSubmit((v) => saveMutation.mutate(v))} className="space-y-4">
+          <form
+            noValidate
+            onSubmit={form.handleSubmit((v) => saveMutation.mutate(v))}
+            className="space-y-4"
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="space-y-0.5">
                 <h3 className="text-sm font-medium text-foreground">

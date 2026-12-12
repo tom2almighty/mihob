@@ -220,6 +220,7 @@ export function UserFormDialog({
         <Form {...form}>
           <form
             id="user-form"
+            noValidate
             onSubmit={form.handleSubmit(handleSubmit, handleInvalid)}
             className="flex min-h-0 flex-1 flex-col"
           >
@@ -274,7 +275,7 @@ export function UserFormDialog({
                         <FormItem>
                           <FormLabel>{t("users.form.trafficLimit")}</FormLabel>
                           <FormControl>
-                            <NumberInput min={0} step={1} unit="GB" {...field} />
+                            <NumberInput min={0} step="any" smallStep={0.5} unit="GB" {...field} />
                           </FormControl>
                           <FormDescription>{t("users.form.trafficLimitDesc")}</FormDescription>
                           <FormMessage />

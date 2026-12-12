@@ -165,6 +165,7 @@ export function CertFormDialog({
         <Form {...form}>
           <form
             id="cert-form"
+            noValidate
             onSubmit={form.handleSubmit((v) => mutation.mutate(v))}
             className="flex min-h-0 flex-1 flex-col"
           >

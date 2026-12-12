@@ -304,6 +304,7 @@ export function TemplateFormDialog({
         <Form {...form}>
           <form
             id="template-form"
+            noValidate
             onSubmit={form.handleSubmit((v) => mutation.mutate(v))}
             className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-4"
           >

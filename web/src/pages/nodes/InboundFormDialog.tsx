@@ -555,6 +555,7 @@ export function InboundFormView({
       <Form {...form}>
         <form
           id="inbound-form"
+          noValidate
           onSubmit={form.handleSubmit((v) => mutation.mutate(v), handleInvalid)}
           className="flex min-h-0 flex-1 flex-col"
         >

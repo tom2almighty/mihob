@@ -206,6 +206,7 @@ export function RelayPoolDialog({
         <Form {...form}>
           <form
             id="relay-pool-form"
+            noValidate
             onSubmit={form.handleSubmit((v) => mutation.mutate(v))}
             className="flex min-h-0 flex-1 flex-col"
           >
@@ -252,7 +253,7 @@ export function RelayPoolDialog({
                     <FormItem>
                       <FormLabel>{t("relays.poolForm.trafficLimit")}</FormLabel>
                       <FormControl>
-                        <NumberInput min={0} step={1} smallStep={0.1} unit="GB" {...field} />
+                        <NumberInput min={0} step="any" smallStep={0.1} unit="GB" {...field} />
                       </FormControl>
                       <FormDescription>{t("relays.poolForm.trafficLimitDesc")}</FormDescription>
                       <FormMessage />
@@ -268,7 +269,7 @@ export function RelayPoolDialog({
                       <FormItem>
                         <FormLabel>{t("relays.poolForm.trafficUsed")}</FormLabel>
                         <FormControl>
-                          <NumberInput min={0} step={1} smallStep={0.01} unit="GB" {...field} />
+                          <NumberInput min={0} step="any" smallStep={0.01} unit="GB" {...field} />
                         </FormControl>
                         <FormMessage />
                       </FormItem>

@@ -390,6 +390,7 @@ export function NodeFormDialog({
         <Form {...form}>
           <form
             id="node-form"
+            noValidate
             onSubmit={form.handleSubmit((v) => mutation.mutate(v), handleInvalid)}
             className="flex min-h-0 flex-1 flex-col"
           >
@@ -498,7 +499,7 @@ export function NodeFormDialog({
                         <FormItem>
                           <FormLabel>{t("nodes.form.trafficLimit")}</FormLabel>
                           <FormControl>
-                            <NumberInput min={0} step={1} smallStep={0.5} unit="GB" {...field} />
+                            <NumberInput min={0} step="any" smallStep={0.5} unit="GB" {...field} />
                           </FormControl>
                           <FormDescription>{t("nodes.form.trafficLimitDesc")}</FormDescription>
                           <FormMessage />
@@ -513,7 +514,13 @@ export function NodeFormDialog({
                           <FormItem>
                             <FormLabel>{t("nodes.form.trafficUsed")}</FormLabel>
                             <FormControl>
-                              <NumberInput min={0} step={1} smallStep={0.01} unit="GB" {...field} />
+                              <NumberInput
+                                min={0}
+                                step="any"
+                                smallStep={0.01}
+                                unit="GB"
+                                {...field}
+                              />
                             </FormControl>
                             <FormDescription>{t("nodes.form.trafficUsedDesc")}</FormDescription>
                             <FormMessage />

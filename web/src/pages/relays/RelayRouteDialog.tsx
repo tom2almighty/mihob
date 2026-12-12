@@ -741,6 +741,7 @@ export function RelayRouteDialog({
         <Form {...form}>
           <form
             id="relay-route-form"
+            noValidate
             onSubmit={form.handleSubmit((v) => mutation.mutate(v))}
             className="flex min-h-0 flex-1 flex-col"
           >

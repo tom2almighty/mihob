@@ -202,7 +202,11 @@ export function HubTab() {
         </div>
       ) : (
         <Form {...form}>
-          <form onSubmit={form.handleSubmit((v) => saveMutation.mutate(v))} className="space-y-5">
+          <form
+            noValidate
+            onSubmit={form.handleSubmit((v) => saveMutation.mutate(v))}
+            className="space-y-5"
+          >
             <FormField
               control={form.control}
               name="hub_public_url"
