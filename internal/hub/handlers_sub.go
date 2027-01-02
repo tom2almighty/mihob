@@ -348,7 +348,11 @@ func (s *Server) renderSubscriptionForUserWithData(
 		})
 	}
 	resolved := s.endpoints.ResolveForInbounds(ctx, nodesWithInbounds)
-	rendered, err := mihomogen.RenderUserSubscriptionComplete(u, nodesWithInbounds, allNodes, allPools, allProviders, allRoutes, certsMap, templateYAML, resolved)
+	allInbounds := make([]model.Inbound, 0)
+	for _, ins := range inboundsByNode {
+		allInbounds = append(allInbounds, ins...)
+	}
+	rendered, err := mihomogen.RenderUserSubscriptionComplete(u, nodesWithInbounds, allNodes, allInbounds, allPools, allProviders, allRoutes, certsMap, templateYAML, resolved)
 	if err != nil {
 		return "", err
 	}

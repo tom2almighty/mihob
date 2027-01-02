@@ -184,14 +184,9 @@ func (s *Scheduler) tickExpirationAndResetsWithContext(parentCtx context.Context
 				delete(s.knownActive, id)
 			}
 		}
-		for nid, idents := range nodesToSync {
-			delete(nodesToRestore, nid)
-			if s.ws != nil {
-				_ = s.ws.KickUsersOnNode(nid, idents)
-			}
-		}
 		batchSync := make(map[int64]struct{}, len(nodesToSync)+len(nodesToRestore))
 		for nid := range nodesToSync {
+			delete(nodesToRestore, nid)
 			batchSync[nid] = struct{}{}
 		}
 		for nid := range nodesToRestore {
@@ -202,7 +197,7 @@ func (s *Scheduler) tickExpirationAndResetsWithContext(parentCtx context.Context
 			for nid := range batchSync {
 				ids = append(ids, nid)
 			}
-			s.ws.PushConfigToNodes(ids)
+			s.ws.PushConfigToNodesWithKicks(ids, nodesToSync)
 		}
 	}
 

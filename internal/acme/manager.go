@@ -160,7 +160,10 @@ func (m *Manager) Issue(ctx context.Context, req IssueRequest) (*IssueResult, er
 		cfCfg := cloudflare.NewDefaultConfig()
 		if tok := strings.TrimSpace(req.Credentials["api_token"]); tok != "" {
 			cfCfg.AuthToken = tok
+			cfCfg.AuthEmail = ""
+			cfCfg.AuthKey = ""
 		} else {
+			cfCfg.AuthToken = ""
 			cfCfg.AuthEmail = strings.TrimSpace(req.Credentials["email"])
 			cfCfg.AuthKey = strings.TrimSpace(req.Credentials["api_key"])
 		}
@@ -248,13 +251,20 @@ func (m *Manager) loadOrCreateAccountKey() (crypto.PrivateKey, error) {
 		return nil, err
 	}
 	keyPath := filepath.Join(dir, "account.key")
-	if b, err := os.ReadFile(keyPath); err == nil {
+	b, err := os.ReadFile(keyPath)
+	if err == nil {
 		block, _ := pem.Decode(b)
-		if block != nil {
-			if k, err := x509.ParseECPrivateKey(block.Bytes); err == nil {
-				return k, nil
-			}
+		if block == nil {
+			return nil, fmt.Errorf("invalid PEM in acme account key %s", keyPath)
 		}
+		k, parseErr := x509.ParseECPrivateKey(block.Bytes)
+		if parseErr != nil {
+			return nil, fmt.Errorf("parse acme account key %s: %w", keyPath, parseErr)
+		}
+		return k, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("read acme account key %s: %w", keyPath, err)
 	}
 	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {

@@ -32,7 +32,7 @@ func isTrustedProxyIPWithFlag(remoteAddr string, forceTrust bool) bool {
 	if forceTrust {
 		return true
 	}
-	if v := strings.TrimSpace(os.Getenv("MIHOB_TRUST_PROXY")); strings.EqualFold(v, "true") || v == "1" {
+	if v := strings.TrimSpace(os.Getenv("MIHOB_TRUST_PROXY")); strings.EqualFold(v, "true") || v == "1" || strings.EqualFold(v, "yes") {
 		return true
 	}
 	host := remoteAddr
@@ -325,7 +325,7 @@ func (l *ipRateLimiter) Allow(ip string, now time.Time) bool {
 		return false
 	}
 	if len(kept) == 0 && len(l.entries) >= l.maxSize {
-		return false
+		l.evictOldestLocked()
 	}
 	l.entries[ip] = append(kept, now)
 	return true
@@ -339,7 +339,7 @@ func (l *ipRateLimiter) Record(ip string, now time.Time) {
 	defer l.mu.Unlock()
 	l.gcLocked(now)
 	if _, ok := l.entries[ip]; !ok && len(l.entries) >= l.maxSize {
-		return
+		l.evictOldestLocked()
 	}
 	cutoff := now.Add(-l.window)
 	hits := l.entries[ip]
@@ -393,5 +393,25 @@ func (l *ipRateLimiter) gcLocked(now time.Time) {
 		} else {
 			l.entries[ip] = kept
 		}
+	}
+}
+
+func (l *ipRateLimiter) evictOldestLocked() {
+	var oldestIP string
+	var oldestTS time.Time
+	first := true
+	for ip, hits := range l.entries {
+		var latest time.Time
+		if len(hits) > 0 {
+			latest = hits[len(hits)-1]
+		}
+		if first || latest.Before(oldestTS) {
+			first = false
+			oldestIP = ip
+			oldestTS = latest
+		}
+	}
+	if !first {
+		delete(l.entries, oldestIP)
 	}
 }

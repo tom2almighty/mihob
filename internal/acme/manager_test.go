@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -63,5 +65,26 @@ func TestIssueValidationAndContextCancel(t *testing.T) {
 		Provider: "unsupported-dns",
 	}); err == nil || !strings.Contains(err.Error(), "unsupported ACME provider") {
 		t.Fatalf("expected unsupported provider error, got %v", err)
+	}
+}
+
+func TestLoadOrCreateAccountKeyRefusesToOverwriteCorruptKey(t *testing.T) {
+	dir := t.TempDir()
+	acmeDir := filepath.Join(dir, "acme")
+	if err := os.MkdirAll(acmeDir, 0o700); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	keyPath := filepath.Join(acmeDir, "account.key")
+	corrupt := []byte("not-a-valid-pem-key")
+	if err := os.WriteFile(keyPath, corrupt, 0o600); err != nil {
+		t.Fatalf("write corrupt key: %v", err)
+	}
+	m := NewManager(dir)
+	if _, err := m.loadOrCreateAccountKey(); err == nil {
+		t.Fatal("expected error when account.key is corrupt")
+	}
+	after, err := os.ReadFile(keyPath)
+	if err != nil || string(after) != string(corrupt) {
+		t.Fatalf("expected corrupt account.key NOT to be overwritten, got %q err=%v", string(after), err)
 	}
 }

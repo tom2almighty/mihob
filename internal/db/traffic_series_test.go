@@ -117,3 +117,64 @@ func TestQueryEntityTrafficSeriesTopNAndFilter(t *testing.T) {
 		t.Fatalf("unexpected custom multi-day node stats: %+v", nodeStatsMulti)
 	}
 }
+
+func TestResolveTrafficWindowDSTAndSQLBreakdownAggregation(t *testing.T) {
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatalf("load America/New_York: %v", err)
+	}
+	// 2026-03-08 is US DST spring-forward (23-hour day). Must still return 3 calendar days.
+	dstWin, err := ResolveTrafficWindow("custom", "2026-03-07", "2026-03-09", ny, time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("ResolveTrafficWindow DST: %v", err)
+	}
+	if len(dstWin.Buckets) != 3 || dstWin.Buckets[2] != "2026-03-09" {
+		t.Fatalf("expected 3 DST-safe buckets ending 2026-03-09, got %v", dstWin.Buckets)
+	}
+	if _, fixed := fixedDayOffsetSeconds(dstWin); fixed {
+		t.Fatal("expected DST-crossing window not to use fixed UTC offset SQL grouping")
+	}
+
+	// Fixed-offset Asia/Shanghai SQL day aggregation matches hourly rows.
+	shanghai, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		t.Fatalf("load Asia/Shanghai: %v", err)
+	}
+	store, err := Open(filepath.Join(t.TempDir(), "sqlagg.db"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer store.Close()
+
+	node := &model.Node{Name: "HK", Host: "hk.example.com", Enabled: true}
+	if err := store.CreateNode(node); err != nil {
+		t.Fatalf("CreateNode: %v", err)
+	}
+	// 2026-03-14 17:00 UTC == 2026-03-15 01:00 +08:00, and 2026-03-15 02:00 UTC == 2026-03-15 10:00 +08:00
+	for _, bkt := range []string{"2026-03-14 17:00", "2026-03-15 02:00"} {
+		if _, err := store.db.Exec(`INSERT INTO traffic_hourly(bucket, node_id, upload, download) VALUES(?, ?, 100, 200)`, bkt, node.ID); err != nil {
+			t.Fatalf("insert traffic_hourly: %v", err)
+		}
+	}
+	win, err := ResolveTrafficWindow("custom", "2026-03-14", "2026-03-16", shanghai, time.Date(2026, 3, 20, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("ResolveTrafficWindow shanghai: %v", err)
+	}
+	if off, fixed := fixedDayOffsetSeconds(win); !fixed || off != 8*3600 {
+		t.Fatalf("expected fixed +28800s offset for Asia/Shanghai, got fixed=%v off=%d", fixed, off)
+	}
+	bd, err := store.QueryTrafficBreakdownFiltered(win, "normal", 0, 0)
+	if err != nil {
+		t.Fatalf("QueryTrafficBreakdownFiltered: %v", err)
+	}
+	if len(bd.Records) != 1 || bd.Records[0].Bucket != "2026-03-15" || bd.Records[0].Upload != 200 || bd.Records[0].Download != 400 {
+		t.Fatalf("unexpected SQL-aggregated breakdown record: %+v", bd.Records)
+	}
+	bdAbn, err := store.QueryTrafficBreakdownFiltered(win, "abnormal", 0, 0)
+	if err != nil {
+		t.Fatalf("QueryTrafficBreakdownFiltered abnormal: %v", err)
+	}
+	if len(bdAbn.Records) != 0 {
+		t.Fatalf("expected 0 abnormal records, got %+v", bdAbn.Records)
+	}
+}

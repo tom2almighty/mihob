@@ -194,3 +194,59 @@ func TestNodeOfflineDebounceAndTrafficThreshold(t *testing.T) {
 		t.Fatalf("expected 3 notifications (offline, online, threshold), got %d: %v", len(sentTitles), sentTitles)
 	}
 }
+
+func TestDefaultAllowPrivateWebhook(t *testing.T) {
+	t.Cleanup(func() { SetDefaultAllowPrivateWebhook(false) })
+	SetDefaultAllowPrivateWebhook(false)
+	if err := ValidateURL("generic+http://10.0.0.5:8080/hook"); err == nil {
+		t.Fatal("expected private webhook rejected when default disabled")
+	}
+	SetDefaultAllowPrivateWebhook(true)
+	if err := ValidateURL("generic+http://10.0.0.5:8080/hook"); err != nil {
+		t.Fatalf("expected private webhook allowed when default enabled, got %v", err)
+	}
+}
+
+func TestReconnectCancelsOfflineTimer(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "debounce.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer store.Close()
+
+	ch := &model.NotificationChannel{
+		Name: "Mock", Provider: "generic", URL: "generic+https://example.com/hook", Enabled: true,
+	}
+	if err := store.CreateNotificationChannel(ch); err != nil {
+		t.Fatalf("create channel: %v", err)
+	}
+	rules := model.DefaultNotificationRules()
+	rules.NodeOfflineDelaySec = 1
+	if _, err := store.SaveNotificationRules(rules); err != nil {
+		t.Fatalf("save rules: %v", err)
+	}
+
+	var mu sync.Mutex
+	var sent []string
+	svc := NewService(store)
+	svc.sendFn = func(ctx context.Context, rawURL, title, message string) error {
+		mu.Lock()
+		sent = append(sent, title)
+		mu.Unlock()
+		return nil
+	}
+	ctx := t.Context()
+	go svc.Start(ctx)
+
+	node := &model.Node{ID: 7, Name: "HK-Debounce"}
+	svc.OnNodeDisconnected(node)
+	time.Sleep(50 * time.Millisecond)
+	svc.OnNodeConnected(node)
+	time.Sleep(1200 * time.Millisecond)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(sent) != 0 {
+		t.Fatalf("expected no offline/online alerts after quick reconnect, got %v", sent)
+	}
+}

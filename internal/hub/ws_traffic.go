@@ -83,26 +83,44 @@ func (m *WSManager) processTrafficReport(nodeID int64, report *protocol.TrafficR
 		}
 	}
 
-	// Shared identifier cache across report.Users and report.Domains to avoid N+1 lookups.
-	userCache := make(map[string]*model.User)
+	// Batch-load all users referenced in report.Users and report.Domains to avoid N+1 SQLite reads.
+	identSet := make(map[string]struct{}, len(report.Users)+len(report.Domains))
+	idents := make([]string, 0, len(report.Users)+len(report.Domains))
+	addIdent := func(ident string) {
+		if ident == "" || ident == model.RelayUsername {
+			return
+		}
+		if _, ok := identSet[ident]; ok {
+			return
+		}
+		identSet[ident] = struct{}{}
+		idents = append(idents, ident)
+	}
+	for _, uDelta := range report.Users {
+		if uDelta.Upload > 0 || uDelta.Download > 0 {
+			addIdent(uDelta.InboundUser)
+		}
+	}
+	for _, d := range report.Domains {
+		if d.Domain != "" && (d.Upload > 0 || d.Download > 0) {
+			addIdent(d.InboundUser)
+		}
+	}
+	userCache, batchErr := m.store.GetUsersByIdentifiers(idents)
+	if batchErr != nil {
+		slog.Warn("batch user lookup failed, falling back to empty cache", "node_id", nodeID, "err", batchErr)
+		userCache = make(map[string]*model.User)
+	}
 	lookupUser := func(ident string) *model.User {
 		if ident == "" || ident == model.RelayUsername {
 			return nil
 		}
-		if u, ok := userCache[ident]; ok {
-			return u
-		}
-		u, err := m.store.GetUserByIdentifier(ident)
-		if err != nil {
-			userCache[ident] = nil
-			return nil
-		}
-		userCache[ident] = u
-		return u
+		return userCache[ident]
 	}
 
-	// Aggregate scaled deltas per user ID first so multi-inbound quota crossings
-	// on the same report are evaluated accurately on the combined delta.
+	// Pre-aggregate scaled deltas per user ID and raw deltas per protocol
+	// so multi-inbound quota crossings are evaluated on combined deltas and
+	// ApplyTrafficReportBatch performs one upsert per protocol.
 	type userAgg struct {
 		user      *model.User
 		wasActive bool
@@ -110,6 +128,7 @@ func (m *WSManager) processTrafficReport(nodeID int64, report *protocol.TrafficR
 		down      int64
 	}
 	userAggByID := make(map[int64]*userAgg)
+	protoAgg := make(map[string][2]int64)
 
 	for _, uDelta := range report.Users {
 		if uDelta.InboundUser == "" || (uDelta.Upload <= 0 && uDelta.Download <= 0) {
@@ -119,11 +138,10 @@ func (m *WSManager) processTrafficReport(nodeID int64, report *protocol.TrafficR
 			continue
 		}
 		if inb := inboundByName[uDelta.InboundName]; inb != nil && inb.Protocol != "" {
-			batch.Protocols = append(batch.Protocols, db.ProtocolTrafficDelta{
-				Protocol: inb.Protocol,
-				Upload:   uDelta.Upload,
-				Download: uDelta.Download,
-			})
+			cur := protoAgg[inb.Protocol]
+			cur[0] += uDelta.Upload
+			cur[1] += uDelta.Download
+			protoAgg[inb.Protocol] = cur
 		}
 		user := lookupUser(uDelta.InboundUser)
 		if user == nil {
@@ -145,6 +163,13 @@ func (m *WSManager) processTrafficReport(nodeID int64, report *protocol.TrafficR
 		}
 		agg.up += scaledUp
 		agg.down += scaledDown
+	}
+	for proto, totals := range protoAgg {
+		batch.Protocols = append(batch.Protocols, db.ProtocolTrafficDelta{
+			Protocol: proto,
+			Upload:   totals[0],
+			Download: totals[1],
+		})
 	}
 
 	var exhaustedUsers []*model.User
@@ -212,6 +237,7 @@ func (m *WSManager) processTrafficReport(nodeID int64, report *protocol.TrafficR
 
 	if err := m.store.ApplyTrafficReportBatch(&batch); err != nil {
 		slog.Error("apply traffic batch failed", "node_id", nodeID, "err", err)
+		return
 	}
 
 	if m.notify != nil {
@@ -233,14 +259,16 @@ func (m *WSManager) processTrafficReport(nodeID int64, report *protocol.TrafficR
 
 	if len(affectedNodes) > 0 {
 		ids := make([]int64, 0, len(affectedNodes))
+		var kickByNode map[int64][]string
+		if len(kickIdentifiers) > 0 {
+			kickByNode = make(map[int64][]string, len(affectedNodes))
+		}
 		for nid := range affectedNodes {
 			ids = append(ids, nid)
-		}
-		m.PushConfigToNodes(ids)
-		if len(kickIdentifiers) > 0 {
-			for _, nid := range ids {
-				_ = m.KickUsersOnNode(nid, kickIdentifiers)
+			if kickByNode != nil {
+				kickByNode[nid] = kickIdentifiers
 			}
 		}
+		m.PushConfigToNodesWithKicks(ids, kickByNode)
 	}
 }

@@ -84,8 +84,8 @@ func ParseMihomoProxies(raw string) ([]map[string]any, []model.RelayProxySummary
 		if tp == "" {
 			return nil, nil, fmt.Errorf("proxies[%d] (%s): proxy \"type\" is required", i, name)
 		}
-		if strings.EqualFold(tp, "mihob-node") {
-			return nil, nil, fmt.Errorf("proxies[%d] (%s): mihob-node type is not allowed in upstream providers", i, name)
+		if strings.EqualFold(tp, "mihob-node") || strings.EqualFold(tp, "mihob-provider") {
+			return nil, nil, fmt.Errorf("proxies[%d] (%s): %s type is not allowed in upstream providers", i, name, tp)
 		}
 		if seenNames[name] {
 			continue

@@ -134,9 +134,10 @@ const (
 	agentWSPingPeriod = 10 * time.Second
 )
 
-type configApplyJob struct {
+type controlJob struct {
 	reqID   string
-	payload protocol.PushConfigPayload
+	payload *protocol.PushConfigPayload
+	kick    []string
 }
 
 func (a *Agent) connectAndServe(ctx context.Context, wsURL string) error {
@@ -199,7 +200,7 @@ func (a *Agent) connectAndServe(ctx context.Context, wsURL string) error {
 	}()
 
 	const (
-		maxAgentLogSessions = 4
+		maxAgentLogSessions = 8
 		agentLogSessionTTL  = 15 * time.Minute
 	)
 	var logMu sync.Mutex
@@ -228,47 +229,76 @@ func (a *Agent) connectAndServe(ctx context.Context, wsURL string) error {
 		}
 	}()
 
-	// Dedicated serialized worker for applying pushed configs so slow validations
-	// or reloads never block the WS read loop (and Pong processing).
-	configCh := make(chan configApplyJob, 16)
+	// Dedicated serialized worker for applying pushed configs and subsequent
+	// user kicks in arrival order so kicks execute only after config reload completes
+	// and slow validations/reloads never block the WS read loop (and Pong processing).
+	controlCh := make(chan controlJob, 32)
 	go func() {
+		applyPush := func(job controlJob) {
+			if job.payload == nil {
+				return
+			}
+			// Coalesce burst pushes to apply only the newest queued push,
+			// stopping immediately before any queued kick job to preserve order.
+			superseded := make([]string, 0, 4)
+			var pendingKick *controlJob
+		drainLoop:
+			for {
+				select {
+				case newer := <-controlCh:
+					if newer.payload == nil {
+						pendingKick = &newer
+						break drainLoop
+					}
+					if job.reqID != "" {
+						superseded = append(superseded, job.reqID)
+					}
+					job = newer
+				default:
+					break drainLoop
+				}
+			}
+			a.nic.SetTargetInterface(job.payload.TrafficInterface)
+			a.collector.SetDomainStatsEnabled(job.payload.DomainStatsEnabled)
+			log.Printf("[agent] applying pushed config (hash=%.12s, certs=%d, coalesced=%d)", job.payload.ConfigHash, len(job.payload.Certs), len(superseded))
+			// Decouple ApplyConfig from WS sessionCtx so transient disconnects
+			// do not abort local mihomo validation/reload and cause false rollbacks.
+			err := a.sup.ApplyConfig(ctx, job.payload)
+			ack := protocol.ConfigAckPayload{
+				Success:    err == nil,
+				ConfigHash: job.payload.ConfigHash,
+			}
+			if err != nil {
+				ack.Error = err.Error()
+				log.Printf("[agent] config apply failed: %v", err)
+			} else {
+				log.Printf("[agent] config applied & reloaded successfully")
+			}
+			for _, oldReqID := range superseded {
+				_ = sendEnv(protocol.MsgConfigAck, oldReqID, ack)
+			}
+			_ = sendEnv(protocol.MsgConfigAck, job.reqID, ack)
+			if pendingKick != nil && len(pendingKick.kick) > 0 {
+				kCtx, kCancel := context.WithTimeout(ctx, 15*time.Second)
+				kicked := a.sup.KickUsers(kCtx, pendingKick.kick)
+				kCancel()
+				log.Printf("[agent] kicked %d active connections for %v", kicked, pendingKick.kick)
+			}
+		}
+
 		for {
 			select {
 			case <-sessionCtx.Done():
 				return
-			case job := <-configCh:
-				// Coalesce burst pushes to apply only the newest queued config.
-				superseded := make([]string, 0, 4)
-			drainLoop:
-				for {
-					select {
-					case newer := <-configCh:
-						if job.reqID != "" {
-							superseded = append(superseded, job.reqID)
-						}
-						job = newer
-					default:
-						break drainLoop
-					}
+			case job := <-controlCh:
+				if job.payload != nil {
+					applyPush(job)
+				} else if len(job.kick) > 0 {
+					kCtx, kCancel := context.WithTimeout(ctx, 15*time.Second)
+					kicked := a.sup.KickUsers(kCtx, job.kick)
+					kCancel()
+					log.Printf("[agent] kicked %d active connections for %v", kicked, job.kick)
 				}
-				a.nic.SetTargetInterface(job.payload.TrafficInterface)
-				a.collector.SetDomainStatsEnabled(job.payload.DomainStatsEnabled)
-				log.Printf("[agent] applying pushed config (hash=%.12s, certs=%d, coalesced=%d)", job.payload.ConfigHash, len(job.payload.Certs), len(superseded))
-				err := a.sup.ApplyConfig(sessionCtx, &job.payload)
-				ack := protocol.ConfigAckPayload{
-					Success:    err == nil,
-					ConfigHash: job.payload.ConfigHash,
-				}
-				if err != nil {
-					ack.Error = err.Error()
-					log.Printf("[agent] config apply failed: %v", err)
-				} else {
-					log.Printf("[agent] config applied & reloaded successfully")
-				}
-				for _, oldReqID := range superseded {
-					_ = sendEnv(protocol.MsgConfigAck, oldReqID, ack)
-				}
-				_ = sendEnv(protocol.MsgConfigAck, job.reqID, ack)
 			}
 		}
 	}()
@@ -354,16 +384,12 @@ func (a *Agent) connectAndServe(ctx context.Context, wsURL string) error {
 			if err := json.Unmarshal(env.Payload, &p); err != nil {
 				continue
 			}
+			pc := p
 			select {
-			case configCh <- configApplyJob{reqID: env.RequestID, payload: p}:
+			case controlCh <- controlJob{reqID: env.RequestID, payload: &pc}:
 			default:
-				// Drop oldest queued config if burst exceeds buffer, keeping latest.
 				select {
-				case <-configCh:
-				default:
-				}
-				select {
-				case configCh <- configApplyJob{reqID: env.RequestID, payload: p}:
+				case controlCh <- controlJob{reqID: env.RequestID, payload: &pc}:
 				case <-sessionCtx.Done():
 					return sessionCtx.Err()
 				}
@@ -371,13 +397,13 @@ func (a *Agent) connectAndServe(ctx context.Context, wsURL string) error {
 
 		case protocol.MsgKickUser:
 			var p protocol.KickUserPayload
-			if err := json.Unmarshal(env.Payload, &p); err == nil {
-				go func(idents []string) {
-					kCtx, kCancel := context.WithTimeout(sessionCtx, 15*time.Second)
-					defer kCancel()
-					kicked := a.sup.KickUsers(kCtx, idents)
-					log.Printf("[agent] kicked %d active connections for %v", kicked, idents)
-				}(p.Identifiers)
+			if err := json.Unmarshal(env.Payload, &p); err == nil && len(p.Identifiers) > 0 {
+				idents := append([]string(nil), p.Identifiers...)
+				select {
+				case controlCh <- controlJob{kick: idents}:
+				case <-sessionCtx.Done():
+					return sessionCtx.Err()
+				}
 			}
 
 		case protocol.MsgRestartMihomo:

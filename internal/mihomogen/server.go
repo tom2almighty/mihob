@@ -555,11 +555,17 @@ func buildListener(
 		l["udp"] = true
 		uMap := make(map[string]string, len(users))
 		if strings.HasPrefix(cipher, "2022-blake3-aes-128") {
+			if strings.TrimSpace(in.Settings.SSServerPassword) == "" {
+				return nil, nil, fmt.Errorf("shadowsocks 2022 inbound %q requires ss_server_password", in.Name)
+			}
 			l["password"] = in.Settings.SSServerPassword
 			for _, u := range users {
 				uMap[u.Username] = u.SSKey16
 			}
-		} else if strings.HasPrefix(cipher, "2022-blake3-aes-256") {
+		} else if strings.HasPrefix(cipher, "2022-blake3-aes-256") || cipher == "2022-blake3-chacha20-poly1305" {
+			if strings.TrimSpace(in.Settings.SSServerPassword) == "" {
+				return nil, nil, fmt.Errorf("shadowsocks 2022 inbound %q requires ss_server_password", in.Name)
+			}
 			l["password"] = in.Settings.SSServerPassword
 			for _, u := range users {
 				uMap[u.Username] = u.SSKey32

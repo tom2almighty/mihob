@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -82,6 +83,9 @@ func callAgentRPC[Resp any](
 	case <-ac.done:
 		return zero, fmt.Errorf("agent disconnected while waiting for %s", msgType)
 	case <-ctx.Done():
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return zero, context.Canceled
+		}
 		return zero, fmt.Errorf("%s", timeoutMsg)
 	}
 }

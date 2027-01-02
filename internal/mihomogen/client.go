@@ -2,6 +2,7 @@ package mihomogen
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"net"
 	"strings"
@@ -54,16 +55,19 @@ func RenderUserSubscriptionFull(
 	resolvedEndpoints map[int64][]model.ResolvedEndpoint,
 ) (string, error) {
 	return RenderUserSubscriptionComplete(
-		user, nodes, allNodes, relayPools, nil, relayRoutes, certs, templateYAML, resolvedEndpoints,
+		user, nodes, allNodes, nil, relayPools, nil, relayRoutes, certs, templateYAML, resolvedEndpoints,
 	)
 }
 
 // RenderUserSubscriptionComplete generates the final Mihomo client YAML for a user,
 // expanding dynamically resolved optimal endpoints, L4 relay routes, and upstream chain routes.
+// allInbounds should contain the full unfiltered cluster inbound list when available so exit-hop
+// validation does not drop relays whose exit inbound is excluded by a user's AccessPolicy.
 func RenderUserSubscriptionComplete(
 	user *model.User,
 	nodes []NodeWithInbounds,
 	allNodes []model.Node,
+	allInbounds []model.Inbound,
 	relayPools []model.RelayPool,
 	relayProviders []model.RelayProvider,
 	relayRoutes []model.RelayRoute,
@@ -101,11 +105,13 @@ func RenderUserSubscriptionComplete(
 	now := time.Now().UTC()
 	relayIdx := relay.BuildClusterIndex(relay.ClusterState{
 		Nodes:     allNodes,
+		Inbounds:  allInbounds,
 		Pools:     relayPools,
 		Providers: relayProviders,
 		Routes:    relayRoutes,
 	})
 	compiledPolicy := user.AccessPolicy.Compile()
+	dialerGroupByName := map[string]string{}
 
 	for _, nw := range nodes {
 		if !nw.Node.IsActive(now) {
@@ -179,7 +185,41 @@ func RenderUserSubscriptionComplete(
 
 					p := buildClientProxy(finalName, &nw.Node, &inClean, user, certs)
 					if p != nil {
-						p["dialer-proxy"] = entry.DialerProxy
+						dialerName := entry.DialerProxy
+						for _, hg := range entry.HiddenGroups {
+							gName, _ := hg["name"].(string)
+							if gName == "" {
+								continue
+							}
+							sigBytes, _ := yaml.Marshal(hg)
+							sig := string(sigBytes)
+							if prevSig, exists := dialerGroupByName[gName]; exists && prevSig != sig {
+								newName := gName
+								for n := 2; ; n++ {
+									cand := fmt.Sprintf("%s #%d", gName, n)
+									if _, taken := dialerGroupByName[cand]; !taken {
+										newName = cand
+										break
+									}
+								}
+								cloned := make(map[string]any, len(hg))
+								maps.Copy(cloned, hg)
+								cloned["name"] = newName
+								if dialerName == gName {
+									dialerName = newName
+								}
+								dialerGroupByName[newName] = sig
+								seenHiddenGroup[newName] = true
+								hiddenGroups = append(hiddenGroups, cloned)
+								continue
+							}
+							if !seenHiddenGroup[gName] {
+								seenHiddenGroup[gName] = true
+								dialerGroupByName[gName] = sig
+								hiddenGroups = append(hiddenGroups, hg)
+							}
+						}
+						p["dialer-proxy"] = dialerName
 						proxies = append(proxies, p)
 						proxyNames = append(proxyNames, finalName)
 
@@ -188,13 +228,6 @@ func RenderUserSubscriptionComplete(
 							if hName != "" && !seenHiddenProxy[hName] {
 								seenHiddenProxy[hName] = true
 								hiddenProxies = append(hiddenProxies, hp)
-							}
-						}
-						for _, hg := range entry.HiddenGroups {
-							gName, _ := hg["name"].(string)
-							if gName != "" && !seenHiddenGroup[gName] {
-								seenHiddenGroup[gName] = true
-								hiddenGroups = append(hiddenGroups, hg)
 							}
 						}
 					}
@@ -642,8 +675,8 @@ func buildClientProxyBase(
 		p := map[string]any{
 			"name":             name,
 			"type":             "hysteria2",
-			"server":           node.Host,
-			"port":             in.Port,
+			"server":           clientServer,
+			"port":             clientPort,
 			"password":         user.Password,
 			"sni":              sni,
 			"skip-cert-verify": skipVerify,
@@ -671,8 +704,8 @@ func buildClientProxyBase(
 		p := map[string]any{
 			"name":                  name,
 			"type":                  "tuic",
-			"server":                node.Host,
-			"port":                  in.Port,
+			"server":                clientServer,
+			"port":                  clientPort,
 			"uuid":                  user.UUID,
 			"password":              user.Password,
 			"sni":                   sni,
@@ -712,14 +745,14 @@ func buildClientProxyBase(
 		pw := user.Password
 		if strings.HasPrefix(cipher, "2022-blake3-aes-128") {
 			pw = in.Settings.SSServerPassword + ":" + user.SSKey16
-		} else if strings.HasPrefix(cipher, "2022-blake3-aes-256") {
+		} else if strings.HasPrefix(cipher, "2022-blake3-aes-256") || cipher == "2022-blake3-chacha20-poly1305" {
 			pw = in.Settings.SSServerPassword + ":" + user.SSKey32
 		}
 		return map[string]any{
 			"name":     name,
 			"type":     "ss",
-			"server":   node.Host,
-			"port":     in.Port,
+			"server":   clientServer,
+			"port":     clientPort,
 			"cipher":   cipher,
 			"password": pw,
 			"udp":      true,
@@ -733,7 +766,7 @@ func buildClientProxyBase(
 		p := map[string]any{
 			"name":      name,
 			"type":      "mieru",
-			"server":    node.Host,
+			"server":    clientServer,
 			"transport": transport,
 			"udp":       true,
 			"username":  user.Username,
@@ -742,7 +775,7 @@ func buildClientProxyBase(
 		if pr := strings.TrimSpace(in.Settings.MieruPortRange); pr != "" {
 			p["port-range"] = pr
 		} else {
-			p["port"] = in.Port
+			p["port"] = clientPort
 		}
 		if mux := strings.TrimSpace(in.Settings.MieruMultiplexing); mux != "" {
 			p["multiplexing"] = mux
@@ -761,8 +794,8 @@ func buildClientProxyBase(
 		p := map[string]any{
 			"name":               name,
 			"type":               "trusttunnel",
-			"server":             node.Host,
-			"port":               in.Port,
+			"server":             clientServer,
+			"port":               clientPort,
 			"username":           user.Username,
 			"password":           user.Password,
 			"sni":                sni,
@@ -873,8 +906,8 @@ func buildClientProxyBase(
 		p := map[string]any{
 			"name":                  name,
 			"type":                  "shadowquic",
-			"server":                node.Host,
-			"port":                  in.Port,
+			"server":                clientServer,
+			"port":                  clientPort,
 			"username":              user.Username,
 			"password":              user.Password,
 			"sni":                   sqSNI,
@@ -901,8 +934,8 @@ func buildClientProxyBase(
 		p := map[string]any{
 			"name":    name,
 			"type":    "snell",
-			"server":  node.Host,
-			"port":    in.Port,
+			"server":  clientServer,
+			"port":    clientPort,
 			"psk":     in.Settings.SnellPSK,
 			"version": ver,
 		}
@@ -946,8 +979,8 @@ func buildClientProxyBase(
 			p := map[string]any{
 				"name":       name,
 				"type":       "sudoku",
-				"server":     node.Host,
-				"port":       in.Port,
+				"server":     clientServer,
+				"port":       clientPort,
 				"server-key": serverPub,
 				"key":        user.SudokuV2Key,
 			}
@@ -981,8 +1014,8 @@ func buildClientProxyBase(
 		p := map[string]any{
 			"name":   name,
 			"type":   "sudoku",
-			"server": node.Host,
-			"port":   in.Port,
+			"server": clientServer,
+			"port":   clientPort,
 			"key":    in.Settings.SudokuKey,
 		}
 		if aead := strings.TrimSpace(in.Settings.SudokuAEADMethod); aead != "" {
@@ -1027,12 +1060,17 @@ func buildClientProxyBase(
 		p := map[string]any{
 			"name":     name,
 			"type":     "http",
-			"server":   node.Host,
-			"port":     in.Port,
+			"server":   clientServer,
+			"port":     clientPort,
 			"username": user.Username,
 			"password": user.Password,
 		}
-		if in.Settings.Security == "tls" {
+		switch in.Settings.Security {
+		case "reality":
+			p["tls"] = true
+			p["servername"] = realitySNI
+			addReality(p)
+		case "tls":
 			p["tls"] = true
 			p["sni"] = sni
 			p["skip-cert-verify"] = skipVerify
@@ -1046,14 +1084,20 @@ func buildClientProxyBase(
 		p := map[string]any{
 			"name":     name,
 			"type":     "socks5",
-			"server":   node.Host,
-			"port":     in.Port,
+			"server":   clientServer,
+			"port":     clientPort,
 			"username": user.Username,
 			"password": user.Password,
 			"udp":      true,
 		}
-		if in.Settings.Security == "tls" {
+		switch in.Settings.Security {
+		case "reality":
 			p["tls"] = true
+			p["servername"] = realitySNI
+			addReality(p)
+		case "tls":
+			p["tls"] = true
+			p["sni"] = sni
 			p["skip-cert-verify"] = skipVerify
 			if certFP != "" {
 				p["fingerprint"] = certFP

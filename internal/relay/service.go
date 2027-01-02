@@ -39,18 +39,60 @@ type Store interface {
 	HasRelayRoutePortConflict(nodeID int64, port int, excludeRouteID int64) (bool, error)
 }
 
+// providerRetryState tracks exponential backoff for failing subscription providers.
+type providerRetryState struct {
+	failures    int
+	nextRetryAt time.Time
+}
+
+var providerBackoffSteps = []time.Duration{
+	2 * time.Minute,
+	5 * time.Minute,
+	15 * time.Minute,
+	30 * time.Minute,
+	60 * time.Minute,
+}
+
 // Service encapsulates relay validation, traffic attribution, and lifecycle scheduling.
 type Service struct {
 	store           Store
 	mu              sync.Mutex
 	knownPoolActive map[int64]bool
+	providerBackoff map[int64]providerRetryState
 }
 
 func NewService(store Store) *Service {
 	return &Service{
 		store:           store,
 		knownPoolActive: make(map[int64]bool),
+		providerBackoff: make(map[int64]providerRetryState),
 	}
+}
+
+func (s *Service) recordProviderFailure(providerID int64, now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.providerBackoff == nil {
+		s.providerBackoff = make(map[int64]providerRetryState)
+	}
+	st := s.providerBackoff[providerID]
+	idx := min(st.failures, len(providerBackoffSteps)-1)
+	st.failures++
+	st.nextRetryAt = now.Add(providerBackoffSteps[idx])
+	s.providerBackoff[providerID] = st
+}
+
+func (s *Service) clearProviderBackoff(providerID int64) {
+	s.mu.Lock()
+	delete(s.providerBackoff, providerID)
+	s.mu.Unlock()
+}
+
+func (s *Service) isProviderBackedOff(providerID int64, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, ok := s.providerBackoff[providerID]
+	return ok && now.Before(st.nextRetryAt)
 }
 
 func (s *Service) ValidateAndNormalizePool(p *model.RelayPool) error {
@@ -154,6 +196,7 @@ func (s *Service) SyncProvider(ctx context.Context, id int64) (*model.RelayProvi
 		if err := s.store.UpdateRelayProviderSync(p); err != nil {
 			return p, err
 		}
+		s.clearProviderBackoff(p.ID)
 		return p, nil
 	}
 
@@ -161,18 +204,21 @@ func (s *Service) SyncProvider(ctx context.Context, id int64) (*model.RelayProvi
 	if fetchErr != nil {
 		p.LastError = fetchErr.Error()
 		_ = s.store.UpdateRelayProviderSync(p)
+		s.recordProviderFailure(p.ID, time.Now().UTC())
 		return p, fetchErr
 	}
 	proxies, _, parseErr := ParseMihomoProxies(body)
 	if parseErr != nil {
 		p.LastError = parseErr.Error()
 		_ = s.store.UpdateRelayProviderSync(p)
+		s.recordProviderFailure(p.ID, time.Now().UTC())
 		return p, parseErr
 	}
 	encoded, encErr := encodeProxyMapsJSON(proxies)
 	if encErr != nil {
 		p.LastError = encErr.Error()
 		_ = s.store.UpdateRelayProviderSync(p)
+		s.recordProviderFailure(p.ID, time.Now().UTC())
 		return p, encErr
 	}
 
@@ -190,6 +236,7 @@ func (s *Service) SyncProvider(ctx context.Context, id int64) (*model.RelayProvi
 	if err := s.store.UpdateRelayProviderSync(p); err != nil {
 		return p, err
 	}
+	s.clearProviderBackoff(p.ID)
 	return p, nil
 }
 
@@ -390,6 +437,9 @@ func (s *Service) ValidateAndNormalizeRoute(r *model.RelayRoute, excludeID int64
 			if err != nil || exitInb.NodeID != *r.ExitNodeID {
 				return nil, fmt.Errorf("exit_inbound_id not found on exit node")
 			}
+			if !exitInb.Enabled {
+				return nil, fmt.Errorf("exit_inbound_id must be enabled")
+			}
 			if exitInb.ID == 0 || (IsLoopbackListen(exitInb.Listen) && strings.TrimSpace(exitInb.Settings.ClientServer) == "") {
 				return nil, fmt.Errorf("exit_inbound_id cannot be a loopback-only inbound")
 			}
@@ -481,7 +531,7 @@ func (s *Service) PlanTraffic(
 	res := TrafficBatchDeltas{
 		MultiplierOverrides: make(map[string]float64),
 	}
-	if s == nil || report == nil || len(inboundByName) == 0 {
+	if s == nil || report == nil {
 		return res
 	}
 
@@ -716,6 +766,9 @@ func (s *Service) TickProviders(ctx context.Context, now time.Time) []int64 {
 	for i := range providers {
 		p := &providers[i]
 		if !p.Enabled || p.SourceType != model.RelayProviderSourceSubscription || p.UpdateInterval <= 0 {
+			continue
+		}
+		if s.isProviderBackedOff(p.ID, now) {
 			continue
 		}
 		if p.LastSyncAt == nil || now.Sub(*p.LastSyncAt) >= time.Duration(p.UpdateInterval)*time.Hour {

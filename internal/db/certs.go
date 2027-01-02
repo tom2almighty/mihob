@@ -99,6 +99,15 @@ func (s *Store) ListCertificates() ([]model.Certificate, error) {
 	return out, rows.Err()
 }
 
+// GetCertificateSummary returns total and expiring certificate counts without decrypting private keys or ACME credentials.
+func (s *Store) GetCertificateSummary(expiringBefore time.Time) (total, expiring int, err error) {
+	err = s.rdb().QueryRow(
+		`SELECT COUNT(*), COALESCE(SUM(CASE WHEN not_after IS NOT NULL AND not_after < ? THEN 1 ELSE 0 END), 0) FROM certificates`,
+		expiringBefore,
+	).Scan(&total, &expiring)
+	return total, expiring, err
+}
+
 func (s *Store) ReorderCertificates(ids []int64) error {
 	return s.reorderTable("certificates", ids)
 }

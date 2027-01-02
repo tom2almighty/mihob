@@ -104,3 +104,29 @@ func TestTrafficAndDomainRangeAndClearAllCleanup(t *testing.T) {
 		t.Fatalf("expected 1 remaining domain row cleared, got %d", dDel)
 	}
 }
+
+func TestPruneOrphanDeletedNodesUsesNotExists(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "orphan.db"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer store.Close()
+
+	if _, err := store.db.Exec(`INSERT INTO deleted_nodes(id, name) VALUES(10, 'kept'), (11, 'orphan')`); err != nil {
+		t.Fatalf("insert deleted_nodes: %v", err)
+	}
+	if _, err := store.db.Exec(`INSERT INTO traffic_hourly(bucket, node_id, upload, download) VALUES('2026-03-01 00:00', 10, 5, 5)`); err != nil {
+		t.Fatalf("insert traffic_hourly: %v", err)
+	}
+	removed, err := store.PruneOrphanDeletedNodes()
+	if err != nil {
+		t.Fatalf("PruneOrphanDeletedNodes: %v", err)
+	}
+	if removed != 1 {
+		t.Fatalf("expected 1 orphan deleted_node removed, got %d", removed)
+	}
+	var count int
+	if err := store.rdb().QueryRow(`SELECT COUNT(*) FROM deleted_nodes WHERE id = 10`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("expected referenced deleted_node 10 kept, count=%d err=%v", count, err)
+	}
+}

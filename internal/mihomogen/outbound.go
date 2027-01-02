@@ -452,7 +452,8 @@ func ApplyNodeOutboundConfigWithOptions(cfg map[string]any, oc *model.NodeOutbou
 			}
 			for _, rsName := range g.RuleSets {
 				rsName = strings.TrimSpace(rsName)
-				if rsName == "" {
+				if rsName == "" || hubBaseURL == "" {
+					// Never emit RULE-SET without a matching rule-provider URL; it breaks mihomo -t.
 					continue
 				}
 				behavior := "domain"
@@ -464,15 +465,13 @@ func ApplyNodeOutboundConfigWithOptions(cfg map[string]any, oc *model.NodeOutbou
 				} else {
 					addRule(fmt.Sprintf("RULE-SET,%s,%s", rsName, target))
 				}
-				if hubBaseURL != "" {
-					neededRuleProviders[rsName] = map[string]any{
-						"type":     "http",
-						"behavior": behavior,
-						"format":   "mrs",
-						"url":      fmt.Sprintf("%s/api/public/rules/%s.mrs", hubBaseURL, url.PathEscape(rsName)),
-						"path":     fmt.Sprintf("./ruleset/%s.mrs", rsName),
-						"interval": 86400,
-					}
+				neededRuleProviders[rsName] = map[string]any{
+					"type":     "http",
+					"behavior": behavior,
+					"format":   "mrs",
+					"url":      fmt.Sprintf("%s/api/public/rules/%s.mrs", hubBaseURL, url.PathEscape(rsName)),
+					"path":     fmt.Sprintf("./ruleset/%s.mrs", rsName),
+					"interval": 86400,
 				}
 			}
 			for _, gs := range g.GeoSites {

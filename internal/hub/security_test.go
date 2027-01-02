@@ -236,3 +236,32 @@ func TestTrustedRealIPRightToLeftAndBoundedLimiter(t *testing.T) {
 		t.Fatal("expected locked IP to remain locked despite entry churn")
 	}
 }
+
+func TestIPRateLimiterEvictsOldestAtCapacity(t *testing.T) {
+	lim := newIPRateLimiter(time.Minute, 2)
+	lim.maxSize = 3
+	now := time.Now()
+
+	if !lim.Allow("1.1.1.1", now) {
+		t.Fatal("expected 1.1.1.1 allowed")
+	}
+	if !lim.Allow("2.2.2.2", now.Add(time.Second)) {
+		t.Fatal("expected 2.2.2.2 allowed")
+	}
+	if !lim.Allow("3.3.3.3", now.Add(2*time.Second)) {
+		t.Fatal("expected 3.3.3.3 allowed")
+	}
+	// At capacity: should evict oldest (1.1.1.1) and still allow new legitimate IP.
+	if !lim.Allow("4.4.4.4", now.Add(3*time.Second)) {
+		t.Fatal("expected 4.4.4.4 allowed after evicting oldest entry")
+	}
+	if len(lim.entries) > 3 {
+		t.Fatalf("expected bounded size 3, got %d", len(lim.entries))
+	}
+	// Record must also evict instead of silently dropping brute-force failures.
+	lim.Record("5.5.5.5", now.Add(4*time.Second))
+	lim.Record("5.5.5.5", now.Add(5*time.Second))
+	if !lim.IsLimited("5.5.5.5", now.Add(6*time.Second)) {
+		t.Fatal("expected 5.5.5.5 to be tracked and limited after 2 records")
+	}
+}

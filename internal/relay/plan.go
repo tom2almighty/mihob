@@ -559,6 +559,22 @@ func PlanClientEntriesWithIndex(node *model.Node, inbound *model.Inbound, baseNa
 				if exitNode == nil || !exitNode.IsActive(now) || exitNode.ID == entryNode.ID {
 					continue
 				}
+				if len(idx.InboundsByNode) > 0 {
+					var targetID int64
+					if r.TargetInboundID != nil {
+						targetID = *r.TargetInboundID
+					}
+					ptrs := idx.InboundsByNode[*r.ExitNodeID]
+					exitInbounds := make([]model.Inbound, 0, len(ptrs))
+					for _, in := range ptrs {
+						if in != nil {
+							exitInbounds = append(exitInbounds, *in)
+						}
+					}
+					if ResolveExitInbound(r, *r.ExitNodeID, targetID, exitInbounds) == nil {
+						continue
+					}
+				}
 			}
 			if IsLoopbackListen(inbound.Listen) && (r.ExitNodeID == nil || *r.ExitNodeID != node.ID) {
 				continue

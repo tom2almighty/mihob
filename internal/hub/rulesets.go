@@ -157,6 +157,15 @@ func (m *RuleSetManager) ensureHubMihomoBinary(ctx context.Context) (string, err
 
 	dlClient := newSafeOutboundHTTPClient()
 	dlClient.Timeout = 120 * time.Second
+	dlClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 5 {
+			return errors.New("stopped after 5 redirects")
+		}
+		if _, err := validateExternalHTTPURL(req.URL.String()); err != nil || !m.mihomo.isAllowedDownloadURL(req.URL) {
+			return errors.New("disallowed redirect URL for mihomo download")
+		}
+		return nil
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
 	if err != nil {
 		return "", err
@@ -369,11 +378,24 @@ func (m *RuleSetManager) Compile(ctx context.Context, rs *model.RuleSet) error {
 		return err
 	}
 	dstPath := m.mrsPath(rs.Name)
-	tmpDst := dstPath + ".tmp"
-	if err := os.WriteFile(tmpDst, mrsBytes, 0o644); err != nil {
+	tmpFile, err := os.CreateTemp(filepath.Dir(dstPath), ".mrs-*.tmp")
+	if err != nil {
 		rs.LastError = err.Error()
 		return err
 	}
+	tmpDst := tmpFile.Name()
+	if _, err := tmpFile.Write(mrsBytes); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpDst)
+		rs.LastError = err.Error()
+		return err
+	}
+	if err := tmpFile.Close(); err != nil {
+		_ = os.Remove(tmpDst)
+		rs.LastError = err.Error()
+		return err
+	}
+	_ = os.Chmod(tmpDst, 0o644)
 	if err := os.Rename(tmpDst, dstPath); err != nil {
 		_ = os.Remove(tmpDst)
 		rs.LastError = err.Error()
@@ -498,7 +520,23 @@ func (s *Server) handleUpdateRuleSet(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.rulesets.Compile(r.Context(), existing)
 	_ = s.store.UpdateRuleSet(existing)
+	s.pushConfigToAllNodes()
 	writeJSON(w, http.StatusOK, existing)
+}
+
+func (s *Server) pushConfigToAllNodes() {
+	if s.ws == nil {
+		return
+	}
+	nodes, err := s.store.ListNodes()
+	if err != nil || len(nodes) == 0 {
+		return
+	}
+	ids := make([]int64, len(nodes))
+	for i := range nodes {
+		ids[i] = nodes[i].ID
+	}
+	s.ws.PushConfigToNodes(ids)
 }
 
 func (s *Server) handleCompileRuleSet(w http.ResponseWriter, r *http.Request) {
@@ -537,6 +575,7 @@ func (s *Server) handleDeleteRuleSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.rulesets.RemoveFile(existing.Name)
+	s.pushConfigToAllNodes()
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 

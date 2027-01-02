@@ -266,7 +266,7 @@ func (n *NICCollector) SnapshotLive() (nicName string, available []string, upRat
 func (n *NICCollector) Drain() (up, down int64, ok bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if !n.nicAvailable {
+	if !n.nicAvailable && n.pendingUp <= 0 && n.pendingDown <= 0 {
 		return 0, 0, false
 	}
 	up = n.pendingUp

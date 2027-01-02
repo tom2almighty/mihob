@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -26,6 +27,7 @@ type Store struct {
 	secretKey     []byte
 	settingsMu    sync.RWMutex
 	settingsCache *model.SystemSettings
+	settingsGen   uint64
 }
 
 func (s *Store) SetSecretKey(key []byte) {
@@ -54,6 +56,7 @@ func (s *Store) encryptField(plaintext string) (string, error) {
 func (s *Store) decryptField(value string) string {
 	plain, err := crypto.DecryptSecretOrPlaintext(s.getSecretKey(), value)
 	if err != nil {
+		slog.Warn("decrypt secret failed", "err", err)
 		return value
 	}
 	return plain
@@ -104,6 +107,7 @@ func (s *Store) rdb() *sql.DB {
 
 func (s *Store) invalidateSettingsCache() {
 	s.settingsMu.Lock()
+	s.settingsGen++
 	s.settingsCache = nil
 	s.settingsMu.Unlock()
 }
@@ -966,6 +970,20 @@ func (s *Store) GetEffectiveLocation() (string, *time.Location) {
 	return ResolveTimezone("")
 }
 
+func (s *Store) EnsureSettingEncrypted(key string) error {
+	if !isEncryptedSettingKey(key) || len(s.getSecretKey()) != 32 {
+		return nil
+	}
+	var val string
+	if err := s.rdb().QueryRow(`SELECT value FROM settings WHERE key = ?`, key).Scan(&val); err != nil {
+		return err
+	}
+	if val == "" || strings.HasPrefix(val, "enc:v1:") {
+		return nil
+	}
+	return s.SetSetting(key, val)
+}
+
 func (s *Store) GetSystemSettings() (*model.SystemSettings, error) {
 	s.settingsMu.RLock()
 	if s.settingsCache != nil {
@@ -973,6 +991,7 @@ func (s *Store) GetSystemSettings() (*model.SystemSettings, error) {
 		s.settingsMu.RUnlock()
 		return &out, nil
 	}
+	gen := s.settingsGen
 	s.settingsMu.RUnlock()
 
 	rows, err := s.rdb().Query(`SELECT key, value FROM settings`)
@@ -1075,7 +1094,9 @@ func (s *Store) GetSystemSettings() (*model.SystemSettings, error) {
 
 	cached := out
 	s.settingsMu.Lock()
-	s.settingsCache = &cached
+	if s.settingsGen == gen {
+		s.settingsCache = &cached
+	}
 	s.settingsMu.Unlock()
 	return &out, nil
 }

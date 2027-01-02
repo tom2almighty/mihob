@@ -54,6 +54,10 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	if req.Username == "" {
 		req.Username = "u_" + crypto.RandomHex(4)
 	}
+	if strings.EqualFold(req.Username, model.RelayUsername) {
+		writeError(w, http.StatusBadRequest, "username is reserved")
+		return
+	}
 	enabled := true
 	if req.Enabled != nil {
 		enabled = *req.Enabled
@@ -110,6 +114,7 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wasActive := existing.IsActive(time.Now().UTC())
+	oldUsername := existing.Username
 	oldPolicy := existing.AccessPolicy
 
 	var req struct {
@@ -129,7 +134,12 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.TrimSpace(req.Username) != "" {
-		existing.Username = strings.TrimSpace(req.Username)
+		trimmed := strings.TrimSpace(req.Username)
+		if strings.EqualFold(trimmed, model.RelayUsername) {
+			writeError(w, http.StatusBadRequest, "username is reserved")
+			return
+		}
+		existing.Username = trimmed
 	}
 	existing.Email = strings.TrimSpace(req.Email)
 	if req.Enabled != nil {
@@ -167,10 +177,13 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.ws.PushConfigToNodes(affected)
-
-	// Kick user on any node where access was revoked or narrowed, or on all affected nodes if deactivated
+	// Push updated config first, then kick users on any node where access was revoked or narrowed
 	nowActive := existing.IsActive(time.Now().UTC())
+	kickIdents := []string{existing.Username, existing.UUID}
+	if oldUsername != "" && oldUsername != existing.Username {
+		kickIdents = append(kickIdents, oldUsername)
+	}
+	kickByNode := make(map[int64][]string)
 	if len(affected) > 0 {
 		nodeByID := make(map[int64]*model.Node)
 		inboundsByNode := make(map[int64][]model.Inbound)
@@ -190,7 +203,7 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		newCompiled := existing.AccessPolicy.Compile()
 		for _, nid := range affected {
 			if wasActive && !nowActive {
-				_ = s.ws.KickUsersOnNode(nid, []string{existing.Username, existing.UUID})
+				kickByNode[nid] = kickIdents
 				continue
 			}
 			n := nodeByID[nid]
@@ -198,19 +211,20 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			if oldCompiled.MatchNode(n) && !newCompiled.MatchNode(n) {
-				_ = s.ws.KickUsersOnNode(nid, []string{existing.Username, existing.UUID})
+				kickByNode[nid] = kickIdents
 				continue
 			}
 			// Also kick if any previously allowed inbound on this node was revoked
 			ins := inboundsByNode[nid]
 			for i := range ins {
 				if oldCompiled.Allows(n, &ins[i]) && !newCompiled.Allows(n, &ins[i]) {
-					_ = s.ws.KickUsersOnNode(nid, []string{existing.Username, existing.UUID})
+					kickByNode[nid] = kickIdents
 					break
 				}
 			}
 		}
 	}
+	s.ws.PushConfigToNodesWithKicks(affected, kickByNode)
 
 	writeJSON(w, http.StatusOK, existing)
 }
@@ -240,14 +254,15 @@ func (s *Server) handleSetUserEnabled(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.ws.PushConfigToNodes(affected)
-
 	nowActive := existing.IsActive(time.Now().UTC())
-	if wasActive && !nowActive {
+	var kickByNode map[int64][]string
+	if wasActive && !nowActive && len(affected) > 0 {
+		kickByNode = make(map[int64][]string, len(affected))
 		for _, nid := range affected {
-			_ = s.ws.KickUsersOnNode(nid, []string{existing.Username, existing.UUID})
+			kickByNode[nid] = []string{existing.Username, existing.UUID}
 		}
 	}
+	s.ws.PushConfigToNodesWithKicks(affected, kickByNode)
 	writeJSON(w, http.StatusOK, existing)
 }
 
@@ -267,10 +282,14 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.ws.PushConfigToNodes(affected)
-	for _, nid := range affected {
-		_ = s.ws.KickUsersOnNode(nid, []string{existing.Username, existing.UUID})
+	var kickByNode map[int64][]string
+	if len(affected) > 0 {
+		kickByNode = make(map[int64][]string, len(affected))
+		for _, nid := range affected {
+			kickByNode[nid] = []string{existing.Username, existing.UUID}
+		}
 	}
+	s.ws.PushConfigToNodesWithKicks(affected, kickByNode)
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 

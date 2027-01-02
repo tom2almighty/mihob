@@ -77,6 +77,9 @@ func NewServer(cfg Config) (*Server, error) {
 		return nil, err
 	}
 	cfg.Store.SetSecretKey(secretKey)
+	if encErr := cfg.Store.EnsureSettingEncrypted("jwt_secret"); encErr != nil {
+		slog.Warn("re-encrypt jwt_secret failed", "err", encErr)
+	}
 	jwtSecret, err := cfg.Store.GetSetting("jwt_secret")
 	if err != nil {
 		return nil, err
@@ -86,6 +89,7 @@ func NewServer(cfg Config) (*Server, error) {
 	notifySvc := notify.NewService(cfg.Store)
 	if cfg.RuntimeConfig != nil && cfg.RuntimeConfig.Security.AllowPrivateWebhook {
 		notifySvc.SetAllowPrivateWebhook(true)
+		notify.SetDefaultAllowPrivateWebhook(true)
 	}
 	relaySvc := relay.NewService(cfg.Store)
 	wsFailLimiter := newIPRateLimiter(time.Minute, 20)
@@ -262,7 +266,13 @@ func (s *Server) Router() http.Handler {
 		// Public site branding metadata for login / subscription / initial render
 		api.Get("/public/meta", s.handlePublicSiteMeta)
 		// Public compiled MRS rule-set hosting for Mihomo clients & nodes
-		api.Get("/public/rules/{filename}", s.handleServePublicRuleSetMRS)
+		api.Get("/public/rules/{filename}", func(w http.ResponseWriter, r *http.Request) {
+			if s.publicLimiter != nil && !s.publicLimiter.Allow(clientIPKey(r), time.Now()) {
+				writeError(w, http.StatusTooManyRequests, "rate limit exceeded")
+				return
+			}
+			s.handleServePublicRuleSetMRS(w, r)
+		})
 
 		// Protected Admin routes
 		api.Group(func(pr chi.Router) {

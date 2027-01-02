@@ -594,3 +594,47 @@ func TestApplyTrafficRecordsL4RelayRouteTrafficAndSkipsLoopbackExit(t *testing.T
 		t.Fatalf("expected non-loopback inbound 11, got %+v", picked)
 	}
 }
+
+func TestPlanTrafficPureRelayNodeWithoutUserInbounds(t *testing.T) {
+	store := newStubStore()
+	svc := NewService(store)
+
+	planned := svc.PlanTraffic(99, &protocol.TrafficReportPayload{
+		Inbounds: []protocol.InboundTrafficDelta{
+			{InboundName: "_mihob_relay_77", Upload: 500, Download: 1500},
+		},
+	}, map[string]*model.Inbound{}, time.Now().UTC())
+
+	if len(planned.RelayRoutes) != 1 {
+		t.Fatalf("expected 1 relay route delta for pure relay node, got %+v", planned.RelayRoutes)
+	}
+	if planned.RelayRoutes[0].RouteID != 77 || planned.RelayRoutes[0].Upload != 500 || planned.RelayRoutes[0].Download != 1500 {
+		t.Fatalf("unexpected relay route delta: %+v", planned.RelayRoutes[0])
+	}
+}
+
+func TestProviderFailureBackoff(t *testing.T) {
+	svc := NewService(newStubStore())
+	now := time.Now().UTC()
+	if svc.isProviderBackedOff(1, now) {
+		t.Fatal("expected provider 1 not backed off initially")
+	}
+	svc.recordProviderFailure(1, now)
+	if !svc.isProviderBackedOff(1, now.Add(time.Minute)) {
+		t.Fatal("expected provider 1 backed off after failure")
+	}
+	if svc.isProviderBackedOff(1, now.Add(3*time.Minute)) {
+		t.Fatal("expected first backoff window (2m) to have elapsed")
+	}
+	svc.clearProviderBackoff(1)
+	if svc.isProviderBackedOff(1, now.Add(time.Second)) {
+		t.Fatal("expected backoff cleared after success")
+	}
+}
+
+func TestParseMihomoProxiesRejectsMihobProvider(t *testing.T) {
+	raw := "proxies:\n  - name: bad\n    type: mihob-provider\n    server: 1.2.3.4\n    port: 443\n"
+	if _, _, err := ParseMihomoProxies(raw); err == nil {
+		t.Fatal("expected mihob-provider proxy type to be rejected")
+	}
+}

@@ -170,6 +170,9 @@ func (s *Server) handleCleanupDatabase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.maintMu.Lock()
+	defer s.maintMu.Unlock()
+
 	var trafficDeleted, logsDeleted int64
 	if req.TrafficClearAll {
 		n, err := s.store.ClearAllTrafficHistory()
@@ -287,6 +290,7 @@ func (s *Server) handleCleanupDatabase(w http.ResponseWriter, r *http.Request) {
 			}
 			if s.ws != nil {
 				s.ws.DisconnectNode(n.ID)
+				s.ws.DeleteNodePushLock(n.ID)
 			}
 			expiredNodesDeleted++
 		}

@@ -227,8 +227,12 @@ func (m *GeoDataManager) SearchTags(kind, query string, limit int) (source strin
 	return source, total, combined
 }
 
+var ErrGeoDataDownloadBusy = errors.New("geodata download already in progress")
+
 func (m *GeoDataManager) Download(ctx context.Context, kinds []string) ([]model.GeoDataFileStatus, map[string]string, error) {
-	m.dlMu.Lock()
+	if !m.dlMu.TryLock() {
+		return nil, nil, ErrGeoDataDownloadBusy
+	}
 	defer m.dlMu.Unlock()
 
 	if err := os.MkdirAll(m.dataDir, 0o755); err != nil {
@@ -258,36 +262,40 @@ func (m *GeoDataManager) Download(ctx context.Context, kinds []string) ([]model.
 		if rawURL == "" {
 			continue
 		}
-		if err := m.downloadFile(ctx, kind, rawURL, p, ghToken, true); err != nil {
+		parsedTags, err := m.downloadFile(ctx, kind, rawURL, p, ghToken, true)
+		if err != nil {
 			errs[kind] = err.Error()
 			continue
 		}
-		// Refresh parsed tag cache immediately
+		// Cache tags already parsed during download validation without re-reading the file.
 		if kind == "geosite" || kind == "geoip" {
+			var modTime time.Time
+			if info, statErr := os.Stat(p); statErr == nil {
+				modTime = info.ModTime()
+			}
 			m.mu.Lock()
 			if kind == "geosite" {
-				m.geositeTags = nil
-				m.geositeMtime = time.Time{}
+				m.geositeTags = parsedTags
+				m.geositeMtime = modTime
 			} else {
-				m.geoipTags = nil
-				m.geoipMtime = time.Time{}
+				m.geoipTags = parsedTags
+				m.geoipMtime = modTime
 			}
 			m.mu.Unlock()
-			_, _ = m.loadTagsIfNeeded(kind)
 		}
 	}
 
 	return m.Status(), errs, nil
 }
 
-func (m *GeoDataManager) downloadFile(ctx context.Context, kind, targetURL, dstPath, ghToken string, directOnly bool) error {
+func (m *GeoDataManager) downloadFile(ctx context.Context, kind, targetURL, dstPath, ghToken string, directOnly bool) ([]model.GeoTagItem, error) {
 	parsed, err := validateExternalHTTPURL(targetURL)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("User-Agent", "mihob-geodata/1.0")
 	// Only send GitHub Token directly to GitHub hosts — never leak credentials to third-party proxy domains
@@ -297,53 +305,55 @@ func (m *GeoDataManager) downloadFile(ctx context.Context, kind, targetURL, dstP
 
 	resp, err := m.client.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 
 	tmpPath := dstPath + ".tmp"
 	f, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	written, copyErr := io.Copy(f, io.LimitReader(resp.Body, maxGeoDataBytes+1))
 	closeErr := f.Close()
 	if copyErr != nil {
 		_ = os.Remove(tmpPath)
-		return copyErr
+		return nil, copyErr
 	}
 	if closeErr != nil {
 		_ = os.Remove(tmpPath)
-		return closeErr
+		return nil, closeErr
 	}
 	if written == 0 {
 		_ = os.Remove(tmpPath)
-		return errors.New("empty response body")
+		return nil, errors.New("empty response body")
 	}
 	if written > maxGeoDataBytes {
 		_ = os.Remove(tmpPath)
-		return fmt.Errorf("file exceeds %d MB limit", maxGeoDataBytes/(1024*1024))
+		return nil, fmt.Errorf("file exceeds %d MB limit", maxGeoDataBytes/(1024*1024))
 	}
+	var parsedTags []model.GeoTagItem
 	if kind == "geosite" || kind == "geoip" {
 		raw, err := os.ReadFile(tmpPath)
 		if err != nil {
 			_ = os.Remove(tmpPath)
-			return err
+			return nil, err
 		}
-		if _, err := ParseGeoDatTags(raw, kind == "geosite"); err != nil {
+		parsedTags, err = ParseGeoDatTags(raw, kind == "geosite")
+		if err != nil {
 			_ = os.Remove(tmpPath)
-			return fmt.Errorf("invalid %s protobuf payload: %w", kind, err)
+			return nil, fmt.Errorf("invalid %s protobuf payload: %w", kind, err)
 		}
 	}
 	if err := os.Rename(tmpPath, dstPath); err != nil {
 		_ = os.Remove(tmpPath)
-		return err
+		return nil, err
 	}
-	return nil
+	return parsedTags, nil
 }
 
 func isGitHubTokenHost(u *url.URL) bool {
@@ -508,6 +518,10 @@ func (s *Server) handleUpdateGeoData(w http.ResponseWriter, r *http.Request) {
 	_ = decodeJSON(r, &req)
 	files, errs, err := s.geodata.Download(r.Context(), req.Kinds)
 	if err != nil {
+		if errors.Is(err, ErrGeoDataDownloadBusy) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

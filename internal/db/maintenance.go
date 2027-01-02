@@ -104,9 +104,9 @@ func (s *Store) VacuumAndCheckpoint() (beforeBytes, afterBytes int64, err error)
 func (s *Store) PruneOrphanDeletedNodes() (int64, error) {
 	res, err := s.db.Exec(`
 		DELETE FROM deleted_nodes
-		WHERE id NOT IN (SELECT DISTINCT node_id FROM traffic_hourly WHERE node_id > 0)
-		  AND id NOT IN (SELECT DISTINCT node_id FROM traffic_user_node_hourly WHERE node_id > 0)
-		  AND id NOT IN (SELECT DISTINCT node_id FROM traffic_domain_daily WHERE node_id > 0)
+		WHERE NOT EXISTS (SELECT 1 FROM traffic_hourly WHERE node_id = deleted_nodes.id)
+		  AND NOT EXISTS (SELECT 1 FROM traffic_user_node_hourly WHERE node_id = deleted_nodes.id)
+		  AND NOT EXISTS (SELECT 1 FROM traffic_domain_daily WHERE node_id = deleted_nodes.id)
 	`)
 	if err != nil {
 		return 0, err

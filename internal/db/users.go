@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/mihob/mihob/internal/crypto"
@@ -76,11 +77,12 @@ func (s *Store) loadNodesAndInbounds() ([]model.Node, map[int64][]model.Inbound,
 }
 
 func populateUserAccessSummary(u *model.User, nodes []model.Node, inboundsByNode map[int64][]model.Inbound) {
+	compiled := u.AccessPolicy.Compile()
 	nodeIDs := make([]int64, 0, len(nodes))
 	inboundCount := 0
 	for i := range nodes {
 		n := &nodes[i]
-		if !u.AccessPolicy.MatchNode(n) {
+		if !compiled.MatchNode(n) {
 			continue
 		}
 		ins := inboundsByNode[n.ID]
@@ -89,7 +91,7 @@ func populateUserAccessSummary(u *model.User, nodes []model.Node, inboundsByNode
 			if !ins[j].Enabled {
 				continue
 			}
-			if u.AccessPolicy.MatchInbound(&ins[j]) {
+			if compiled.MatchInbound(&ins[j]) {
 				matchedInbounds++
 			}
 		}
@@ -182,6 +184,70 @@ func (s *Store) GetUserByIdentifier(ident string) (*model.User, error) {
 	return u, nil
 }
 
+// GetUsersByIdentifiers batch-loads users matching any username or UUID in idents.
+// The returned map indexes each loaded user by both Username and UUID.
+func (s *Store) GetUsersByIdentifiers(idents []string) (map[string]*model.User, error) {
+	out := make(map[string]*model.User)
+	if len(idents) == 0 {
+		return out, nil
+	}
+	seen := make(map[string]struct{}, len(idents))
+	unique := make([]string, 0, len(idents))
+	for _, raw := range idents {
+		if raw == "" {
+			continue
+		}
+		if _, ok := seen[raw]; ok {
+			continue
+		}
+		seen[raw] = struct{}{}
+		unique = append(unique, raw)
+	}
+	if len(unique) == 0 {
+		return out, nil
+	}
+
+	const chunkSize = 200
+	queryChunk := func(chunk []string) error {
+		placeholders := make([]string, len(chunk))
+		args := make([]any, 0, len(chunk)*2)
+		for i, v := range chunk {
+			placeholders[i] = "?"
+			args = append(args, v)
+		}
+		for _, v := range chunk {
+			args = append(args, v)
+		}
+		ph := strings.Join(placeholders, ",")
+		query := userSelectSQL + ` WHERE username IN (` + ph + `) OR uuid IN (` + ph + `)`
+		rows, err := s.rdb().Query(query, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			u, scanErr := scanUser(rows)
+			if scanErr != nil {
+				return scanErr
+			}
+			if u.Username != "" {
+				out[u.Username] = u
+			}
+			if u.UUID != "" {
+				out[u.UUID] = u
+			}
+		}
+		return rows.Err()
+	}
+	for start := 0; start < len(unique); start += chunkSize {
+		end := min(start+chunkSize, len(unique))
+		if err := queryChunk(unique[start:end]); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 func (s *Store) ListUsersByNode(nodeID int64) ([]model.User, error) {
 	node, err := s.GetNode(nodeID)
 	if err != nil {
@@ -198,7 +264,7 @@ func (s *Store) ListUsersByNode(nodeID int64) ([]model.User, error) {
 		if err != nil {
 			return nil, err
 		}
-		if u.AccessPolicy.MatchNode(node) {
+		if u.AccessPolicy.Compile().MatchNode(node) {
 			out = append(out, *u)
 		}
 	}
@@ -274,9 +340,10 @@ func (s *Store) UpdateUser(u *model.User) ([]int64, error) {
 
 	affected := map[int64]struct{}{}
 	if prev, err := s.GetUserRaw(u.ID); err == nil {
-		for _, n := range nodes {
-			if prev.AccessPolicy.MatchNode(&n) {
-				affected[n.ID] = struct{}{}
+		prevCompiled := prev.AccessPolicy.Compile()
+		for i := range nodes {
+			if prevCompiled.MatchNode(&nodes[i]) {
+				affected[nodes[i].ID] = struct{}{}
 			}
 		}
 	}
@@ -299,9 +366,10 @@ func (s *Store) UpdateUser(u *model.User) ([]int64, error) {
 		return nil, err
 	}
 
-	for _, n := range nodes {
-		if u.AccessPolicy.MatchNode(&n) {
-			affected[n.ID] = struct{}{}
+	curCompiled := u.AccessPolicy.Compile()
+	for i := range nodes {
+		if curCompiled.MatchNode(&nodes[i]) {
+			affected[nodes[i].ID] = struct{}{}
 		}
 	}
 	populateUserAccessSummary(u, nodes, byNode)
@@ -317,9 +385,10 @@ func (s *Store) DeleteUser(id int64) ([]int64, error) {
 	u, err := s.GetUserRaw(id)
 	var nids []int64
 	if err == nil && u != nil {
+		compiled := u.AccessPolicy.Compile()
 		if nodes, err := s.ListNodes(); err == nil {
 			for i := range nodes {
-				if u.AccessPolicy.MatchNode(&nodes[i]) {
+				if compiled.MatchNode(&nodes[i]) {
 					nids = append(nids, nodes[i].ID)
 				}
 			}

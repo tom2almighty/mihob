@@ -99,7 +99,15 @@ func (s *Server) handleCreateCertificate(w http.ResponseWriter, r *http.Request)
 			writeError(w, http.StatusBadRequest, "域名或 IP 不能为空")
 			return
 		}
-		cPEM, kPEM, nb, na, err := crypto.GenerateSelfSignedCert(req.Domain, req.SANs, req.ValidDays)
+		validDays := req.ValidDays
+		if validDays <= 0 {
+			validDays = 365
+		}
+		if validDays > 3650 {
+			writeError(w, http.StatusBadRequest, "valid_days must be between 1 and 3650")
+			return
+		}
+		cPEM, kPEM, nb, na, err := crypto.GenerateSelfSignedCert(req.Domain, req.SANs, validDays)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return

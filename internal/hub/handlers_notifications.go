@@ -2,7 +2,9 @@ package hub
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mihob/mihob/internal/model"
 	"github.com/mihob/mihob/internal/notify"
@@ -218,6 +220,11 @@ func validateAndNormalizeSchedule(sc *model.NotificationSchedule) string {
 	if len(sc.TimeOfDay) != 5 || sc.TimeOfDay[2] != ':' {
 		return "推送时间格式必须为 HH:MM"
 	}
+	hh, errH := strconv.Atoi(sc.TimeOfDay[:2])
+	mm, errM := strconv.Atoi(sc.TimeOfDay[3:])
+	if errH != nil || errM != nil || hh < 0 || hh > 23 || mm < 0 || mm > 59 {
+		return "推送时间格式必须为 HH:MM"
+	}
 	if sc.Weekday < 0 || sc.Weekday > 6 {
 		sc.Weekday = 1
 	}
@@ -227,6 +234,9 @@ func validateAndNormalizeSchedule(sc *model.NotificationSchedule) string {
 	sc.Timezone = strings.TrimSpace(sc.Timezone)
 	if sc.Timezone == "" {
 		sc.Timezone = "Asia/Shanghai"
+	}
+	if _, err := time.LoadLocation(sc.Timezone); err != nil {
+		return "无效的时区名称"
 	}
 	if sc.TrafficDisplayMode != "remaining" {
 		sc.TrafficDisplayMode = "used"

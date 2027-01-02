@@ -590,10 +590,14 @@ func (s *MihomoSupervisor) reloadConfigAPI(ctx context.Context, cfgPath string) 
 	deadline := time.Now().Add(8 * time.Second)
 	delay := 200 * time.Millisecond
 	for {
-		resp, err := s.doRequest(ctx, http.MethodPut, "/configs?force=true", map[string]string{
+		// Hot-reloads can synchronously fetch remote rule-providers on cold start,
+		// so give PUT /configs a generous timeout rather than doRequest's 10s default.
+		reqCtx, reqCancel := context.WithTimeout(ctx, 45*time.Second)
+		resp, err := s.doRequest(reqCtx, http.MethodPut, "/configs?force=true", map[string]string{
 			"path": cfgPath,
 		})
 		if err != nil {
+			reqCancel()
 			if ctx.Err() != nil || !isTransientReloadError(err) || time.Now().After(deadline) {
 				return err
 			}
@@ -614,6 +618,7 @@ func (s *MihomoSupervisor) reloadConfigAPI(ctx context.Context, cfgPath string) 
 			bodyStr = strings.TrimSpace(string(b))
 		}
 		_ = resp.Body.Close()
+		reqCancel()
 		if status >= 300 {
 			return fmt.Errorf("status %d: %s", status, bodyStr)
 		}

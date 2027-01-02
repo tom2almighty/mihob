@@ -40,17 +40,6 @@ func computeNodeStatus(exists bool, enabled int, expireAt sql.NullTime, now time
 	return model.NodeStatusNormal
 }
 
-func matchNodeStatusFilter(status, filter string) bool {
-	switch NormalizeNodeFilter(filter) {
-	case "normal":
-		return status == model.NodeStatusNormal
-	case "abnormal":
-		return status != model.NodeStatusNormal
-	default:
-		return true
-	}
-}
-
 // RecordDomainTrafficBatch upserts daily domain traffic entries in a single transaction.
 func (s *Store) RecordDomainTrafficBatch(nodeID int64, entries []DomainTrafficEntry, now time.Time) error {
 	if nodeID <= 0 || len(entries) == 0 {

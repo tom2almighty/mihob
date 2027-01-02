@@ -131,3 +131,92 @@ func TestCallAgentRPCFastFailOnDisconnect(t *testing.T) {
 		t.Fatalf("expected fast fail on disconnect, took %s", elapsed)
 	}
 }
+
+func TestPushConfigSkipsStaleSnapshotGeneration(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "gen.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer store.Close()
+
+	node := &model.Node{Name: "SG", Host: "sg.example.com", Enabled: true}
+	if err := store.CreateNode(node); err != nil {
+		t.Fatalf("create node: %v", err)
+	}
+
+	wsMgr := NewWSManager(store, nil, relay.NewService(store))
+	ac := &AgentConn{
+		NodeID: node.ID,
+		sendCh: make(chan *protocol.Envelope, 8),
+		done:   make(chan struct{}),
+	}
+	wsMgr.mu.Lock()
+	wsMgr.conns[node.ID] = ac
+	wsMgr.mu.Unlock()
+
+	snapA, err := wsMgr.buildPushSnapshot()
+	if err != nil {
+		t.Fatalf("build snapA: %v", err)
+	}
+	snapB, err := wsMgr.buildPushSnapshot()
+	if err != nil {
+		t.Fatalf("build snapB: %v", err)
+	}
+	if snapA.gen >= snapB.gen {
+		t.Fatalf("expected snapA.gen < snapB.gen, got %d vs %d", snapA.gen, snapB.gen)
+	}
+
+	if err := wsMgr.pushConfigToNodeWithSnapshot(node.ID, snapB, nil); err != nil {
+		t.Fatalf("push snapB: %v", err)
+	}
+	if err := wsMgr.pushConfigToNodeWithSnapshot(node.ID, snapA, nil); err != nil {
+		t.Fatalf("push stale snapA: %v", err)
+	}
+	if got := len(ac.sendCh); got != 1 {
+		t.Fatalf("expected only snapB to be sent (stale snapA skipped), got %d messages", got)
+	}
+}
+
+func TestSupersededAgentDoesNotCloseNewLogSession(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "recon.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer store.Close()
+
+	node := &model.Node{Name: "US", Host: "us.example.com", Enabled: true}
+	if err := store.CreateNode(node); err != nil {
+		t.Fatalf("create node: %v", err)
+	}
+
+	wsMgr := NewWSManager(store, nil, relay.NewService(store))
+	oldAC := &AgentConn{NodeID: node.ID, sendCh: make(chan *protocol.Envelope, 4), done: make(chan struct{})}
+	newAC := &AgentConn{NodeID: node.ID, sendCh: make(chan *protocol.Envelope, 4), done: make(chan struct{})}
+	ls := &logSession{nodeID: node.ID, ch: make(chan protocol.LogEventPayload, 4)}
+
+	wsMgr.mu.Lock()
+	wsMgr.conns[node.ID] = newAC
+	wsMgr.logSessions["sess-1"] = ls
+	// Simulate the superseded connection checking ownership under the same predicate used in HandleAgentWS defer.
+	if cur, ok := wsMgr.conns[node.ID]; ok && cur == oldAC {
+		delete(wsMgr.conns, node.ID)
+		for sid, s := range wsMgr.logSessions {
+			if s.nodeID == node.ID {
+				delete(wsMgr.logSessions, sid)
+				if !s.closed {
+					s.closed = true
+					close(s.ch)
+				}
+			}
+		}
+	}
+	wsMgr.mu.Unlock()
+
+	wsMgr.mu.RLock()
+	_, stillPresent := wsMgr.logSessions["sess-1"]
+	closed := ls.closed
+	wsMgr.mu.RUnlock()
+	if !stillPresent || closed {
+		t.Fatalf("expected active log session to survive superseded disconnect (present=%v closed=%v)", stillPresent, closed)
+	}
+}

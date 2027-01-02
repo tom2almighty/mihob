@@ -1,6 +1,7 @@
 package mihomogen
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -1465,6 +1466,42 @@ func TestL4TunnelRelaysAndClientSubscription(t *testing.T) {
 	if p2["name"] != "GZ Tunnel Local" || p2["server"] != "gz.example.com" || p2["port"] != 21002 {
 		t.Fatalf("unexpected GZ Tunnel Local client proxy: %+v", p2)
 	}
+
+	// 4. With full allInbounds (containing tunnelHopInbound, which is not in nodes[0].Inbounds):
+	// enabled exit inbound keeps both relays; disabled exit inbound drops GZ Tunnel Local.
+	subWithAllYAML, err := RenderUserSubscriptionComplete(&alice, []NodeWithInbounds{{
+		Node:     landingNode,
+		Inbounds: []model.Inbound{hy2Inbound, loopbackVless},
+	}}, allNodes, allInbounds, nil, nil, relays, certs, tmpl, nil)
+	if err != nil {
+		t.Fatalf("RenderUserSubscriptionComplete (enabled exit): %v", err)
+	}
+	var subWithAllDoc map[string]any
+	if err := yaml.Unmarshal([]byte(subWithAllYAML), &subWithAllDoc); err != nil {
+		t.Fatalf("unmarshal subWithAll YAML: %v", err)
+	}
+	if got := len(subWithAllDoc["proxies"].([]any)); got != 2 {
+		t.Fatalf("expected 2 client proxies with enabled exit inbound in allInbounds, got %d: %+v", got, subWithAllDoc["proxies"])
+	}
+
+	disabledHop := tunnelHopInbound
+	disabledHop.Enabled = false
+	disabledAllInbounds := []model.Inbound{hy2Inbound, loopbackVless, disabledHop}
+	subDisabledExitYAML, err := RenderUserSubscriptionComplete(&alice, []NodeWithInbounds{{
+		Node:     landingNode,
+		Inbounds: []model.Inbound{hy2Inbound, loopbackVless},
+	}}, allNodes, disabledAllInbounds, nil, nil, relays, certs, tmpl, nil)
+	if err != nil {
+		t.Fatalf("RenderUserSubscriptionComplete (disabled exit): %v", err)
+	}
+	var subDisabledExitDoc map[string]any
+	if err := yaml.Unmarshal([]byte(subDisabledExitYAML), &subDisabledExitDoc); err != nil {
+		t.Fatalf("unmarshal subDisabledExit YAML: %v", err)
+	}
+	disabledProxies := subDisabledExitDoc["proxies"].([]any)
+	if len(disabledProxies) != 1 || disabledProxies[0].(map[string]any)["name"] != "GZ Direct" {
+		t.Fatalf("expected only GZ Direct when exit inbound is disabled, got %+v", disabledProxies)
+	}
 }
 
 func TestExternalRelaySubscriptionAndHardCutoff(t *testing.T) {
@@ -1610,6 +1647,7 @@ func TestRenderUserSubscriptionChainRoutes(t *testing.T) {
 		&alice,
 		[]NodeWithInbounds{{Node: landingNode, Inbounds: []model.Inbound{inb}}},
 		[]model.Node{landingNode},
+		nil,
 		nil,
 		[]model.RelayProvider{prov},
 		routes,
@@ -2129,7 +2167,7 @@ func TestMultiRuleOutboundProviderDegradationAndRouteTags(t *testing.T) {
 		{ID: 1, Name: "VIP-Route", Tags: []string{"VIP"}, Enabled: true, Mode: model.RelayRouteModeExternal, EntryHost: "vip.example.net", EntryPort: 20001, TargetInboundID: &inID},
 		{ID: 2, Name: "Public-Route", Enabled: true, Mode: model.RelayRouteModeExternal, EntryHost: "pub.example.net", EntryPort: 20002, TargetInboundID: &inID},
 	}
-	subYAML, err := RenderUserSubscriptionComplete(&alice, []NodeWithInbounds{{Node: nodeA, Inbounds: inbounds}}, []model.Node{nodeA}, nil, nil, routes, map[int64]*model.Certificate{}, db.DefaultMihomoTemplate, nil)
+	subYAML, err := RenderUserSubscriptionComplete(&alice, []NodeWithInbounds{{Node: nodeA, Inbounds: inbounds}}, []model.Node{nodeA}, nil, nil, nil, routes, map[int64]*model.Certificate{}, db.DefaultMihomoTemplate, nil)
 	if err != nil {
 		t.Fatalf("RenderUserSubscriptionComplete: %v", err)
 	}
@@ -2263,5 +2301,83 @@ func TestSudokuV2Generation(t *testing.T) {
 	}
 	if _, hasHM := p1["httpmask"]; hasHM {
 		t.Fatalf("udp-mode force client must omit httpmask: %+v", p1)
+	}
+}
+
+func TestClientServerPortOverridesAcrossProtocols(t *testing.T) {
+	node := model.Node{ID: 1, Name: "N1", Host: "origin.example.com", Enabled: true}
+	user := model.User{
+		ID: 1, Username: "alice", UUID: "11111111-1111-1111-1111-111111111111",
+		Password: "secret", SSKey16: "AAAAAAAAAAAAAAAAAAAAAA==", SSKey32: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		Enabled: true, AccessPolicy: model.DefaultAccessPolicy(),
+	}
+	inbounds := []model.Inbound{
+		{ID: 1, NodeID: 1, Name: "hy2", Protocol: model.ProtoHysteria2, Port: 443, Enabled: true, Settings: model.InboundSettings{ClientServer: "cdn.example.com", ClientPort: 8443}},
+		{ID: 2, NodeID: 1, Name: "tuic", Protocol: model.ProtoTUIC, Port: 444, Enabled: true, Settings: model.InboundSettings{ClientServer: "cdn.example.com", ClientPort: 8444}},
+		{ID: 3, NodeID: 1, Name: "ss", Protocol: model.ProtoShadowsocks, Port: 445, Enabled: true, Settings: model.InboundSettings{SSCipher: "2022-blake3-chacha20-poly1305", SSServerPassword: "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=", ClientServer: "cdn.example.com", ClientPort: 8445}},
+		{ID: 4, NodeID: 1, Name: "snell", Protocol: model.ProtoSnell, Port: 446, Enabled: true, Settings: model.InboundSettings{SnellPSK: "psk", SnellVersion: 4, ClientServer: "cdn.example.com", ClientPort: 8446}},
+		{ID: 5, NodeID: 1, Name: "http", Protocol: model.ProtoHTTP, Port: 447, Enabled: true, Settings: model.InboundSettings{Security: "tls", ClientServer: "cdn.example.com", ClientPort: 8447}},
+		{ID: 6, NodeID: 1, Name: "socks", Protocol: model.ProtoSocks, Port: 448, Enabled: true, Settings: model.InboundSettings{Security: "tls", SNI: "sni.example.com", ClientServer: "cdn.example.com", ClientPort: 8448}},
+	}
+	subYAML, err := RenderUserSubscription(&user, []NodeWithInbounds{{Node: node, Inbounds: inbounds}}, map[int64]*model.Certificate{}, db.DefaultMihomoTemplate)
+	if err != nil {
+		t.Fatalf("RenderUserSubscription: %v", err)
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal([]byte(subYAML), &doc); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	ps := doc["proxies"].([]any)
+	if len(ps) != len(inbounds) {
+		t.Fatalf("expected %d proxies, got %d", len(inbounds), len(ps))
+	}
+	for i, raw := range ps {
+		p := raw.(map[string]any)
+		if p["server"] != "cdn.example.com" || p["port"] != 8443+i {
+			t.Fatalf("proxy %d (%v) ignored ClientServer/ClientPort: server=%v port=%v", i, p["type"], p["server"], p["port"])
+		}
+	}
+	ssProxy := ps[2].(map[string]any)
+	wantSSPw := "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+	if ssProxy["password"] != wantSSPw {
+		t.Fatalf("expected SS-2022 chacha20 password %q, got %v", wantSSPw, ssProxy["password"])
+	}
+	socksProxy := ps[5].(map[string]any)
+	if socksProxy["sni"] != "sni.example.com" {
+		t.Fatalf("expected socks TLS sni to be set, got %v", socksProxy["sni"])
+	}
+}
+
+func TestSS2022EmptyServerPasswordReturnsError(t *testing.T) {
+	node := &model.Node{ID: 1, Name: "N1", Host: "n1.example.com", Enabled: true}
+	user := model.User{ID: 1, Username: "alice", SSKey32: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", Enabled: true, AccessPolicy: model.DefaultAccessPolicy()}
+	inb := model.Inbound{
+		ID: 1, NodeID: 1, Name: "ss-bad", Protocol: model.ProtoShadowsocks, Port: 8388, Enabled: true,
+		Settings: model.InboundSettings{SSCipher: "2022-blake3-chacha20-poly1305"},
+	}
+	if _, err := GenerateServerConfig(node, []model.Inbound{inb}, []model.User{user}, map[int64]*model.Certificate{}, "", nil, time.Now()); err == nil {
+		t.Fatal("expected error for SS-2022 inbound with empty ss_server_password")
+	}
+}
+
+func TestOutboundRuleSetSkippedWithoutHubPublicURL(t *testing.T) {
+	cfg := &model.NodeOutboundConfig{
+		Routing: model.NodeOutboundRouting{
+			Mode: model.OutboundRouteSplit,
+			Rules: []model.NodeOutboundRuleGroup{
+				{Target: "DIRECT", RuleSets: []string{"cn"}},
+			},
+		},
+	}
+	doc := map[string]any{}
+	if err := ApplyNodeOutboundConfigWithOptions(doc, cfg, &ServerGenOptions{HubPublicURL: ""}); err != nil {
+		t.Fatalf("ApplyNodeOutboundConfigWithOptions: %v", err)
+	}
+	if rules, ok := doc["rules"].([]string); ok {
+		for _, r := range rules {
+			if strings.HasPrefix(r, "RULE-SET,") {
+				t.Fatalf("expected dangling RULE-SET to be omitted when HubPublicURL is empty, got %v", rules)
+			}
+		}
 	}
 }

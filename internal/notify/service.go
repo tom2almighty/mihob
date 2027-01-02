@@ -56,6 +56,7 @@ type Service struct {
 	wg              sync.WaitGroup
 	dedupe          map[string]time.Time
 	offlineTimers   map[int64]*time.Timer
+	offlineGen      map[int64]uint64
 	notifiedOffline map[int64]bool
 	allowPrivate    bool
 	started         bool
@@ -68,6 +69,7 @@ func NewService(store *db.Store) *Service {
 		queue:           make(chan dispatchTask, 128),
 		dedupe:          make(map[string]time.Time),
 		offlineTimers:   make(map[int64]*time.Timer),
+		offlineGen:      make(map[int64]uint64),
 		notifiedOffline: make(map[int64]bool),
 	}
 	s.sendFn = func(ctx context.Context, rawURL, title, message string) error {
@@ -181,7 +183,7 @@ func SetDefaultAllowPrivateWebhook(allow bool) {
 
 func allowPrivateWebhook() bool {
 	if v := strings.TrimSpace(os.Getenv("MIHOB_ALLOW_PRIVATE_WEBHOOK")); v != "" {
-		return strings.EqualFold(v, "true") || v == "1"
+		return strings.EqualFold(v, "true") || v == "1" || strings.EqualFold(v, "yes")
 	}
 	return defaultAllowPrivateWebhook.Load()
 }
@@ -489,6 +491,7 @@ func (s *Service) OnNodeConnected(node *model.Node) {
 		return
 	}
 	s.mu.Lock()
+	s.offlineGen[node.ID]++
 	if t, ok := s.offlineTimers[node.ID]; ok {
 		t.Stop()
 		delete(s.offlineTimers, node.ID)
@@ -514,6 +517,7 @@ func (s *Service) OnNodeDeleted(nodeID int64) {
 		return
 	}
 	s.mu.Lock()
+	s.offlineGen[nodeID]++
 	if t, ok := s.offlineTimers[nodeID]; ok {
 		t.Stop()
 		delete(s.offlineTimers, nodeID)
@@ -539,9 +543,20 @@ func (s *Service) OnNodeDisconnected(node *model.Node) {
 	nodeID := node.ID
 	nodeName := node.Name
 
+	s.mu.Lock()
+	if s.stopped {
+		s.mu.Unlock()
+		return
+	}
+	s.offlineGen[nodeID]++
+	myGen := s.offlineGen[nodeID]
+	if old, ok := s.offlineTimers[nodeID]; ok {
+		old.Stop()
+	}
+
 	fire := func() {
 		s.mu.Lock()
-		if s.stopped {
+		if s.stopped || s.offlineGen[nodeID] != myGen {
 			s.mu.Unlock()
 			return
 		}
@@ -567,6 +582,10 @@ func (s *Service) OnNodeDisconnected(node *model.Node) {
 			return
 		}
 		s.mu.Lock()
+		if s.stopped || s.offlineGen[nodeID] != myGen {
+			s.mu.Unlock()
+			return
+		}
 		s.notifiedOffline[nodeID] = true
 		s.mu.Unlock()
 
@@ -575,14 +594,6 @@ func (s *Service) OnNodeDisconnected(node *model.Node) {
 		s.Emit(model.NotifyEventNodeOffline, title, msg, "", 0)
 	}
 
-	s.mu.Lock()
-	if s.stopped {
-		s.mu.Unlock()
-		return
-	}
-	if old, ok := s.offlineTimers[nodeID]; ok {
-		old.Stop()
-	}
 	if delay <= 0 {
 		s.mu.Unlock()
 		fire()

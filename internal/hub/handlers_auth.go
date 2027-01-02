@@ -227,7 +227,8 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, "dashboard.list_users", err)
 		return
 	}
-	certs, err := s.store.ListCertificates()
+	now := time.Now().UTC()
+	totalCerts, expiringCerts, err := s.store.GetCertificateSummary(now.Add(14 * 24 * time.Hour))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -272,7 +273,6 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	now := time.Now().UTC()
 	var onlineNodes, totalConnections, expiringSoonNodes int
 	var totalUpRate, totalDownRate, totalNodeTraffic int64
 	nodeExpiryWindow := now.Add(14 * 24 * time.Hour)
@@ -309,14 +309,6 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		topUsers = topUsers[:5]
 	}
 
-	var expiringCerts int
-	certWindow := now.Add(14 * 24 * time.Hour)
-	for _, c := range certs {
-		if c.NotAfter != nil && c.NotAfter.Before(certWindow) {
-			expiringCerts++
-		}
-	}
-
 	granularity := "hour"
 	if win.ByDay {
 		granularity = "day"
@@ -330,7 +322,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 			"total_users":         len(users),
 			"active_users":        activeUsers,
 			"expiring_soon_users": expiringSoonUsers,
-			"total_certs":         len(certs),
+			"total_certs":         totalCerts,
 			"expiring_certs":      expiringCerts,
 			"active_connections":  totalConnections,
 			"up_rate":             totalUpRate,

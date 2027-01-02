@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -148,21 +149,23 @@ type logSession struct {
 }
 
 type WSManager struct {
-	store         *db.Store
-	notify        *notify.Service
-	relay         *relay.Service
-	failLimiter   *ipRateLimiter
-	mu            sync.RWMutex
-	conns         map[int64]*AgentConn
-	pendingWARP   map[string]chan protocol.WARPRegisterAckPayload
-	pendingDelay  map[string]chan protocol.ProxyDelayAckPayload
-	pendingConns  map[string]chan protocol.ConnectionsSnapshotPayload
-	pendingClose  map[string]chan protocol.CommandAckPayload
-	pendingKernel map[string]chan protocol.KernelInfoPayload
-	logSessions   map[string]*logSession
-	pushLocksMu   sync.Mutex
-	nodePushLocks map[int64]*sync.Mutex
-	pushWg        sync.WaitGroup
+	store           *db.Store
+	notify          *notify.Service
+	relay           *relay.Service
+	failLimiter     *ipRateLimiter
+	mu              sync.RWMutex
+	conns           map[int64]*AgentConn
+	pendingWARP     map[string]chan protocol.WARPRegisterAckPayload
+	pendingDelay    map[string]chan protocol.ProxyDelayAckPayload
+	pendingConns    map[string]chan protocol.ConnectionsSnapshotPayload
+	pendingClose    map[string]chan protocol.CommandAckPayload
+	pendingKernel   map[string]chan protocol.KernelInfoPayload
+	logSessions     map[string]*logSession
+	pushLocksMu     sync.Mutex
+	nodePushLocks   map[int64]*sync.Mutex
+	nodeLastPushGen map[int64]uint64
+	pushSeq         atomic.Uint64
+	pushWg          sync.WaitGroup
 
 	upgrader websocket.Upgrader
 }
@@ -172,17 +175,18 @@ func NewWSManager(store *db.Store, notifySvc *notify.Service, relaySvc *relay.Se
 		relaySvc = relay.NewService(store)
 	}
 	return &WSManager{
-		store:         store,
-		notify:        notifySvc,
-		relay:         relaySvc,
-		conns:         make(map[int64]*AgentConn),
-		pendingWARP:   make(map[string]chan protocol.WARPRegisterAckPayload),
-		pendingDelay:  make(map[string]chan protocol.ProxyDelayAckPayload),
-		pendingConns:  make(map[string]chan protocol.ConnectionsSnapshotPayload),
-		pendingClose:  make(map[string]chan protocol.CommandAckPayload),
-		pendingKernel: make(map[string]chan protocol.KernelInfoPayload),
-		logSessions:   make(map[string]*logSession),
-		nodePushLocks: make(map[int64]*sync.Mutex),
+		store:           store,
+		notify:          notifySvc,
+		relay:           relaySvc,
+		conns:           make(map[int64]*AgentConn),
+		pendingWARP:     make(map[string]chan protocol.WARPRegisterAckPayload),
+		pendingDelay:    make(map[string]chan protocol.ProxyDelayAckPayload),
+		pendingConns:    make(map[string]chan protocol.ConnectionsSnapshotPayload),
+		pendingClose:    make(map[string]chan protocol.CommandAckPayload),
+		pendingKernel:   make(map[string]chan protocol.KernelInfoPayload),
+		logSessions:     make(map[string]*logSession),
+		nodePushLocks:   make(map[int64]*sync.Mutex),
+		nodeLastPushGen: make(map[int64]uint64),
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  16 * 1024,
 			WriteBufferSize: 16 * 1024,
@@ -205,6 +209,7 @@ func (m *WSManager) nodePushLock(nodeID int64) *sync.Mutex {
 func (m *WSManager) DeleteNodePushLock(nodeID int64) {
 	m.pushLocksMu.Lock()
 	delete(m.nodePushLocks, nodeID)
+	delete(m.nodeLastPushGen, nodeID)
 	m.pushLocksMu.Unlock()
 }
 
@@ -364,25 +369,33 @@ func (m *WSManager) HandleAgentWS(w http.ResponseWriter, r *http.Request) {
 		if cur, ok := m.conns[node.ID]; ok && cur == ac {
 			delete(m.conns, node.ID)
 			wasActive = true
-		}
-		for sid, ls := range m.logSessions {
-			if ls.nodeID == node.ID {
-				delete(m.logSessions, sid)
-				if !ls.closed {
-					ls.closed = true
-					close(ls.ch)
+			for sid, ls := range m.logSessions {
+				if ls.nodeID == node.ID {
+					delete(m.logSessions, sid)
+					if !ls.closed {
+						ls.closed = true
+						close(ls.ch)
+					}
 				}
 			}
 		}
 		lastVer = ac.runtime.MihomoVersion
 		m.mu.Unlock()
 		ac.Close()
-		if err := m.store.TouchNodeSeen(node.ID, lastVer); err != nil {
-			slog.Warn("touch node seen on disconnect failed", "node_id", node.ID, "err", err)
-		}
-		slog.Info("agent disconnected", "node_id", node.ID, "node_name", node.Name)
-		if wasActive && m.notify != nil {
-			m.notify.OnNodeDisconnected(node)
+		if wasActive {
+			if err := m.store.TouchNodeSeen(node.ID, lastVer); err != nil {
+				slog.Warn("touch node seen on disconnect failed", "node_id", node.ID, "err", err)
+			}
+			slog.Info("agent disconnected", "node_id", node.ID, "node_name", node.Name)
+			if m.notify != nil {
+				disconnectNode := node
+				if latest, err := m.store.GetNode(node.ID); err == nil && latest != nil {
+					disconnectNode = latest
+				}
+				m.notify.OnNodeDisconnected(disconnectNode)
+			}
+		} else {
+			slog.Info("superseded agent connection closed", "node_id", node.ID, "node_name", node.Name)
 		}
 	}()
 
@@ -653,6 +666,7 @@ func resolveServerTemplateYAML(store *db.Store, templateID *int64) string {
 }
 
 type pushBatchSnapshot struct {
+	gen                uint64
 	opts               *mihomogen.ServerGenOptions
 	graph              *mihomogen.ClusterRelayGraph
 	nodeByID           map[int64]*model.Node
@@ -665,6 +679,9 @@ type pushBatchSnapshot struct {
 }
 
 func (m *WSManager) buildPushSnapshot() (*pushBatchSnapshot, error) {
+	// Assign monotonic generation BEFORE querying DB so an earlier snapshot
+	// always has a strictly smaller gen than a later snapshot.
+	gen := m.pushSeq.Add(1)
 	opts, graph, tmplByID, defaultServerYAML, domainStatsEnabled, err := m.buildServerGenOptionsAndExtras()
 	if err != nil {
 		return nil, err
@@ -691,6 +708,7 @@ func (m *WSManager) buildPushSnapshot() (*pushBatchSnapshot, error) {
 		inboundsByNode[inb.NodeID] = append(inboundsByNode[inb.NodeID], inb)
 	}
 	return &pushBatchSnapshot{
+		gen:                gen,
 		opts:               opts,
 		graph:              graph,
 		nodeByID:           nodeByID,
@@ -712,10 +730,22 @@ func (s *pushBatchSnapshot) templateFor(templateID *int64) string {
 	return s.defaultServerYAML
 }
 
-func (m *WSManager) pushConfigToNodeWithSnapshot(nodeID int64, snap *pushBatchSnapshot) error {
+func (m *WSManager) pushConfigToNodeWithSnapshot(nodeID int64, snap *pushBatchSnapshot, kickIdentifiers []string) error {
 	lk := m.nodePushLock(nodeID)
 	lk.Lock()
 	defer lk.Unlock()
+
+	m.pushLocksMu.Lock()
+	lastGen := m.nodeLastPushGen[nodeID]
+	if snap.gen > 0 && lastGen > snap.gen {
+		m.pushLocksMu.Unlock()
+		slog.Debug("skipping stale config snapshot", "node_id", nodeID, "snap_gen", snap.gen, "last_gen", lastGen)
+		return nil
+	}
+	if snap.gen > lastGen {
+		m.nodeLastPushGen[nodeID] = snap.gen
+	}
+	m.pushLocksMu.Unlock()
 
 	node := snap.nodeByID[nodeID]
 	if node == nil {
@@ -750,6 +780,14 @@ func (m *WSManager) pushConfigToNodeWithSnapshot(nodeID int64, snap *pushBatchSn
 	if err := ac.Send(env); err != nil {
 		return fmt.Errorf("send push_config: %w", err)
 	}
+	if len(kickIdentifiers) > 0 {
+		kickEnv, kErr := protocol.NewEnvelope(protocol.MsgKickUser, crypto.RandomHex(6), protocol.KickUserPayload{
+			Identifiers: kickIdentifiers,
+		})
+		if kErr == nil {
+			_ = ac.Send(kickEnv)
+		}
+	}
 	return nil
 }
 
@@ -758,10 +796,17 @@ func (m *WSManager) PushConfigToNode(nodeID int64) error {
 	if err != nil {
 		return err
 	}
-	return m.pushConfigToNodeWithSnapshot(nodeID, snap)
+	return m.pushConfigToNodeWithSnapshot(nodeID, snap, nil)
 }
 
 func (m *WSManager) PushConfigToNodes(nodeIDs []int64) {
+	m.PushConfigToNodesWithKicks(nodeIDs, nil)
+}
+
+// PushConfigToNodesWithKicks pushes the latest config to all affected nodes and,
+// for nodes listed in kickByNode, sends MsgKickUser strictly after MsgPushConfig
+// under the same per-node push lock so agents process revoke-then-kick in order.
+func (m *WSManager) PushConfigToNodesWithKicks(nodeIDs []int64, kickByNode map[int64][]string) {
 	if len(nodeIDs) == 0 {
 		return
 	}
@@ -797,15 +842,19 @@ func (m *WSManager) PushConfigToNodes(nodeIDs []int64) {
 
 	sem := make(chan struct{}, maxConcurrentConfigPush)
 	for _, nid := range unique {
+		var kicks []string
+		if kickByNode != nil && len(kickByNode[nid]) > 0 {
+			kicks = append([]string(nil), kickByNode[nid]...)
+		}
 		m.pushWg.Add(1)
-		go func(id int64) {
+		go func(id int64, kickIdents []string) {
 			defer m.pushWg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			if err := m.pushConfigToNodeWithSnapshot(id, snap); err != nil {
+			if err := m.pushConfigToNodeWithSnapshot(id, snap, kickIdents); err != nil {
 				slog.Warn("push config to node failed", "node_id", id, "err", err)
 			}
-		}(nid)
+		}(nid, kicks)
 	}
 }
 

@@ -382,7 +382,11 @@ func (s *Server) handlePushNodeConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "pushed"})
+	status := "pending"
+	if s.ws.IsNodeOnline(id) {
+		status = "pushed"
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": status})
 }
 
 func (s *Server) handleRestartNode(w http.ResponseWriter, r *http.Request) {
