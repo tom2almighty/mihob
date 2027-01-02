@@ -73,18 +73,17 @@ export function DeploymentTab() {
   })
 
   useEffect(() => {
-    if (query.data) {
-      form.reset({
-        agent_image: query.data.agent_image || DEFAULT_AGENT_IMAGE,
-        watchtower_image: query.data.watchtower_image || DEFAULT_WATCHTOWER_IMAGE,
-        acme_email: query.data.acme_email || "",
-        cf_api_token: "",
-        github_token: "",
-      })
-      setClearCfToken(false)
-      setClearGithubToken(false)
-    }
-  }, [query.data, form])
+    if (!query.data || form.formState.isDirty || clearCfToken || clearGithubToken) return
+    form.reset({
+      agent_image: query.data.agent_image || DEFAULT_AGENT_IMAGE,
+      watchtower_image: query.data.watchtower_image || DEFAULT_WATCHTOWER_IMAGE,
+      acme_email: query.data.acme_email || "",
+      cf_api_token: "",
+      github_token: "",
+    })
+    setClearCfToken(false)
+    setClearGithubToken(false)
+  }, [query.data, form, clearCfToken, clearGithubToken])
 
   const saveMutation = useMutation({
     mutationFn: (v: DeploymentFormValues) =>
@@ -100,6 +99,13 @@ export function DeploymentTab() {
     onSuccess: (updated) => {
       setClearCfToken(false)
       setClearGithubToken(false)
+      form.reset({
+        agent_image: updated.agent_image || DEFAULT_AGENT_IMAGE,
+        watchtower_image: updated.watchtower_image || DEFAULT_WATCHTOWER_IMAGE,
+        acme_email: updated.acme_email || "",
+        cf_api_token: "",
+        github_token: "",
+      })
       qc.setQueryData(queryKeys.settings, updated)
       qc.invalidateQueries({ queryKey: queryKeys.settings })
       qc.invalidateQueries({ queryKey: queryKeys.mihomoLatest })

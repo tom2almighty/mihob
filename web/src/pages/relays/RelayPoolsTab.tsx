@@ -81,12 +81,12 @@ export function RelayPoolsTab({
 
   const poolsQuery = useQuery({
     queryKey: queryKeys.relayPools,
-    queryFn: api.listRelayPools,
+    queryFn: ({ signal }) => api.listRelayPools(signal),
     refetchInterval: 10_000,
   })
   const routeCountByPoolQuery = useQuery({
     queryKey: queryKeys.relayRoutes,
-    queryFn: api.listRelayRoutes,
+    queryFn: ({ signal }) => api.listRelayRoutes(signal),
     select: selectRouteCountByPool,
   })
 
@@ -366,7 +366,10 @@ export function RelayPoolsTab({
                       <TableCell className="text-center">
                         <Switch
                           checked={pool.enabled}
-                          disabled={togglePoolMutation.isPending}
+                          disabled={
+                            togglePoolMutation.isPending &&
+                            togglePoolMutation.variables?.id === pool.id
+                          }
                           onCheckedChange={(checked) =>
                             togglePoolMutation.mutate({ id: pool.id, enabled: checked })
                           }
@@ -455,9 +458,11 @@ export function RelayPoolsTab({
         open={Boolean(deletingPool)}
         onOpenChange={(o) => !o && setDeletingPool(null)}
         title={t("relays.pools.deleteTitle")}
-        description={t("relays.pools.deleteDesc", {
-          name: deletingPool?.name ?? "",
-        })}
+        description={(() => {
+          const base = t("relays.pools.deleteDesc", { name: deletingPool?.name ?? "" })
+          const count = deletingPool ? (routeCountByPoolQuery.data?.get(deletingPool.id) ?? 0) : 0
+          return count > 0 ? `${base} ${t("relays.pools.deleteImpact", { count })}` : base
+        })()}
         loading={deletePoolMutation.isPending}
         onConfirm={() => deletingPool && deletePoolMutation.mutate(deletingPool.id)}
       />

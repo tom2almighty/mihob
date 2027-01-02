@@ -28,7 +28,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { api, queryKeys } from "@/lib/api"
 import { downloadCsv } from "@/lib/csv"
-import { formatBytes, getUserDisplayName } from "@/lib/format"
+import { formatBytes, getUserDisplayName, isHistoricalCustomRange } from "@/lib/format"
 import type {
   DashboardRangeParams,
   DomainTrafficDetail,
@@ -37,6 +37,7 @@ import type {
   TrafficNodeStatus,
 } from "@/lib/types"
 import { useDebouncedValue } from "@/lib/useDebouncedValue"
+import { cn } from "@/lib/utils"
 
 type DomainViewMode = "summary" | "details"
 type DomainEntryFilter = "all" | "domain" | "ip"
@@ -107,11 +108,11 @@ export function DomainTrafficCard({
 
   const nodesQuery = useQuery({
     queryKey: queryKeys.nodes,
-    queryFn: api.listNodes,
+    queryFn: ({ signal }) => api.listNodes(signal),
   })
   const usersQuery = useQuery({
     queryKey: queryKeys.users,
-    queryFn: api.listUsers,
+    queryFn: ({ signal }) => api.listUsers(signal),
   })
 
   const selectedNodeId = nodeId !== "all" ? Number(nodeId) : 0
@@ -142,7 +143,7 @@ export function DomainTrafficCard({
         signal
       ),
     placeholderData: keepPreviousData,
-    refetchInterval: 30_000,
+    refetchInterval: isHistoricalCustomRange(rangeParams.range, rangeParams.end) ? false : 30_000,
   })
 
   const data = query.data
@@ -509,29 +510,35 @@ export function DomainTrafficCard({
                   const pct = Math.min(100, (item.total / totalBytes) * 100)
                   const isOpen = Boolean(expandedDomains[item.domain])
                   const subItems = detailsByDomain.get(item.domain) ?? []
+                  const canExpand = subItems.length > 0
                   return (
                     <Fragment key={item.domain}>
                       <TableRow
-                        className="cursor-pointer"
-                        onClick={() =>
+                        className={cn(canExpand && "cursor-pointer", isOpen && "bg-muted/30")}
+                        onClick={() => {
+                          if (!canExpand) return
                           setExpandedDomains((prev) => ({
                             ...prev,
                             [item.domain]: !prev[item.domain],
                           }))
-                        }
+                        }}
                       >
                         <TableCell className="w-8 pr-0">
-                          <button
-                            type="button"
-                            aria-label={t("traffic.domains.toggleDetailAria")}
-                            className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:text-foreground"
-                          >
-                            {isOpen ? (
-                              <ChevronDown className="size-3.5" />
-                            ) : (
-                              <ChevronRight className="size-3.5" />
-                            )}
-                          </button>
+                          {canExpand ? (
+                            <button
+                              type="button"
+                              aria-label={t("traffic.domains.toggleDetailAria")}
+                              className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+                            >
+                              {isOpen ? (
+                                <ChevronDown className="size-3.5" />
+                              ) : (
+                                <ChevronRight className="size-3.5" />
+                              )}
+                            </button>
+                          ) : (
+                            <span className="inline-block size-6" aria-hidden="true" />
+                          )}
                         </TableCell>
                         <TableCell className="font-mono text-xs font-medium text-foreground">
                           <div className="flex items-center gap-1.5">

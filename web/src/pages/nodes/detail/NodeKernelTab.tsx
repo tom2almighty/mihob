@@ -33,7 +33,7 @@ export function NodeKernelTab({ node, active }: { node: Node; active: boolean })
 
   const query = useQuery({
     queryKey: queryKeys.nodeKernel(node.id, 500),
-    queryFn: () => api.getNodeKernelInfo(node.id, 500),
+    queryFn: ({ signal }) => api.getNodeKernelInfo(node.id, 500, signal),
     enabled: active && node.online,
     retry: false,
   })

@@ -102,6 +102,9 @@ export function ScheduleFormDialog({
       if (!name.trim()) {
         throw new Error(t("notifications.schedules.validation.nameRequired"))
       }
+      if (!allChannels && channelIds.length === 0) {
+        throw new Error(t("notifications.schedules.validation.channelsRequired"))
+      }
       const payload = {
         name: name.trim(),
         enabled,

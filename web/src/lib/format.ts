@@ -79,6 +79,15 @@ export function toLocalDateInput(iso: string | null | undefined): string {
   return `${y}-${m}-${day}`
 }
 
+export function isHistoricalCustomRange(range: string, endDate?: string | null): boolean {
+  if (range !== "custom" || !endDate) return false
+  const trimmed = endDate.trim().slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return false
+  const now = new Date()
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`
+  return trimmed < today
+}
+
 export function daysUntil(iso: string | null | undefined): number | null {
   if (!iso) return null
   const d = new Date(iso)

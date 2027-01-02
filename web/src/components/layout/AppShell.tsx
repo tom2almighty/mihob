@@ -120,7 +120,10 @@ function SidebarNav({
   const { t } = useTranslation()
 
   return (
-    <nav className="flex flex-1 flex-col gap-1 px-3 py-4" aria-label={t("nav.ariaLabel")}>
+    <nav
+      className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3 py-4"
+      aria-label={t("nav.ariaLabel")}
+    >
       {NAV_ITEMS.map((item) => (
         <SidebarNavItem key={item.to} item={item} collapsed={collapsed} onNavigate={onNavigate} />
       ))}

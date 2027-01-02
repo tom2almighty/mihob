@@ -60,7 +60,7 @@ export function InboundManagerSheet({
 
   const routesQuery = useQuery({
     queryKey: queryKeys.relayRoutes,
-    queryFn: api.listRelayRoutes,
+    queryFn: ({ signal }) => api.listRelayRoutes(signal),
     enabled: open && Boolean(node),
   })
 

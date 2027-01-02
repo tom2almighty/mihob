@@ -38,7 +38,10 @@ export function validateRegex(pattern: string): string | null {
   const trimmed = pattern.trim()
   if (!trimmed) return null
   try {
-    new RegExp(trimmed)
+    // Support Go RE2 inline case-insensitive flag (?i) prefix to match matchRegex and backend
+    const ci = trimmed.startsWith("(?i)")
+    const source = ci ? trimmed.slice(4) : trimmed
+    new RegExp(source, ci ? "i" : undefined)
     return null
   } catch (err) {
     return err instanceof Error ? err.message : "Invalid regex"
@@ -164,7 +167,17 @@ export function evaluateAccessPolicy(
       entries.push({ node, inbounds: matched })
     }
     totalInbounds += matched.length
-    if (matched.some((inb) => inb.protocol === "snell" || inb.protocol === "sudoku")) {
+    if (
+      matched.some((inb) => {
+        if (inb.protocol === "snell") {
+          return !(inb.settings.snell_version === 6 && inb.settings.snell_v6_userkey)
+        }
+        if (inb.protocol === "sudoku") {
+          return inb.settings.sudoku_version === 1
+        }
+        return false
+      })
+    ) {
       hasSharedSecret = true
     }
   }

@@ -33,6 +33,9 @@
     "confirmTypePrefix": "Type",
     "confirmTypeSuffix": "to confirm",
     "requestFailed": "Request failed ({{status}})",
+    "networkError": "Network request failed. Check your connection or server status.",
+    "online": "Online",
+    "offline": "Offline",
     "selectAll": "Select All",
     "clear": "Clear",
     "noRemark": "No remark",
@@ -110,6 +113,9 @@
     "languageAria": "Switch language",
     "langZh": "简体中文",
     "langEn": "English"
+  },
+  "auth": {
+    "sessionExpired": "Session expired. Please sign in again."
   },
   "login": {
     "title": "Console",
@@ -623,6 +629,8 @@
       "desc": "Run one of the commands below on the target server to connect the Agent to Hub. If the public URL is wrong, configure it in Settings first.",
       "hubUrl": "Hub URL:",
       "resetToken": "Rotate Token",
+      "resetTokenConfirmTitle": "Rotate Node Token",
+      "resetTokenConfirmDesc": "Rotating the token for \"{{name}}\" will immediately disconnect the active Agent until redeployed with the new command.",
       "tokenResetToast": "Node token rotated. Redeploy the Agent with the updated command.",
       "tabCompose": "Docker Compose",
       "tabDocker": "Docker Run",
@@ -1176,6 +1184,8 @@
       "copyUrl": "Copy URL",
       "openPage": "Open Page",
       "rotate": "Rotate",
+      "rotateConfirmTitle": "Rotate Subscription URL",
+      "rotateConfirmDesc": "Rotating the subscription token for \"{{name}}\" will immediately invalidate existing client links.",
       "copyUuid": "Copy UUID",
       "copyPassword": "Copy Password",
       "uuidLabel": "UUID (VLESS / VMess / TUIC)",
@@ -1192,6 +1202,16 @@
     "subtitle": "One-click import and automatic sync for Mihomo Party, Clash Verge Rev, FlClash, and Stash",
     "notFoundTitle": "Subscription Not Found",
     "notFoundDesc": "Please verify the link or contact your administrator for an updated subscription URL.",
+    "loadErrorTitle": "Failed to Load Subscription",
+    "loadErrorDesc": "A network error occurred or the server is temporarily unavailable. Please try again.",
+    "qrCode": "QR Code",
+    "qrCodeTitle": "Subscription QR Code",
+    "qrCodeDesc": "Scan with a mobile Mihomo / Clash client to import",
+    "nodeListTitle": "Nodes & Protocols",
+    "resetMonthly": "Traffic resets monthly on day {{day}}",
+    "resetYearly": "Traffic resets yearly on day {{day}}",
+    "resetWeekly": "Traffic resets weekly",
+    "resetDaily": "Traffic resets daily",
     "backToLogin": "Go to Hub Console",
     "inactiveNotice": {
       "disabled": "This account has been disabled by the administrator. Subscription config is unavailable.",
@@ -1688,7 +1708,8 @@
       "deleteDesc": "Delete channel \"{{name}}\"? Alerts and scheduled reports will no longer be sent to it.",
       "validation": {
         "nameRequired": "Channel name is required",
-        "urlRequired": "Please complete the provider fields or enter a valid Shoutrrr URL"
+        "urlRequired": "Please complete the provider fields or enter a valid Shoutrrr URL",
+        "eventsRequired": "Select at least one event or enable receiving all events"
       }
     },
     "wizard": {
@@ -1801,7 +1822,8 @@
       "deleteTitle": "Delete Scheduled Report",
       "deleteDesc": "Delete scheduled report \"{{name}}\"?",
       "validation": {
-        "nameRequired": "Report name is required"
+        "nameRequired": "Report name is required",
+        "channelsRequired": "Select at least one channel or enable all enabled channels"
       }
     },
     "logs": {
@@ -1888,6 +1910,9 @@
       "resetTrafficAria": "Reset route traffic",
       "resetTrafficTooltip": "Reset Traffic",
       "toastTrafficReset": "Route traffic reset",
+      "resetTrafficTitle": "Reset Route Traffic",
+      "resetTrafficDesc": "Reset used traffic for \"{{name}}\" to zero?",
+      "resetTrafficConfirm": "Reset Traffic",
       "editAria": "Edit route",
       "deleteAria": "Delete route",
       "deleteTitle": "Delete Route",
@@ -1915,6 +1940,7 @@
       "deleteAria": "Delete pool",
       "deleteTitle": "Delete Pool",
       "deleteDesc": "Delete pool \"{{name}}\"? Linked external routes will become unassigned.",
+      "deleteImpact": "{{count}} route(s) currently reference this pool.",
       "toastCreated": "Pool created",
       "toastUpdated": "Pool updated and synced",
       "toastEnabled": "Pool enabled and synced",
@@ -1942,6 +1968,7 @@
       "deleteAria": "Delete provider",
       "deleteTitle": "Delete Provider",
       "deleteDesc": "Delete provider \"{{name}}\"? Linked chain routes will become inactive.",
+      "deleteImpact": "{{count}} route(s) currently reference this provider.",
       "toastCreated": "Provider created",
       "toastUpdated": "Provider updated",
       "toastSavedWithSyncError": "Provider saved, sync failed: {{error}}",
@@ -2110,6 +2137,7 @@
       "sortUpload": "By Upload",
       "sortDownload": "By Download",
       "sortNewest": "By Newest",
+      "resetFilters": "Reset Filters",
       "pause": "Pause",
       "resume": "Resume",
       "closeAll": "Close All",
@@ -2166,7 +2194,11 @@
       "statusConnected": "Connected",
       "statusConnecting": "Connecting",
       "statusError": "Stream Error",
+      "statusDisconnected": "Disconnected",
       "statusPaused": "Paused",
+      "statusPausedBuffered": "Paused ({{count}} buffered)",
+      "reconnect": "Reconnect",
+      "download": "Download",
       "autoScroll": "Auto-scroll",
       "pause": "Pause",
       "resume": "Resume",

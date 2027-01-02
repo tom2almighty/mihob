@@ -94,7 +94,7 @@ export function NodesPage() {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
   const [formOpen, setFormOpen] = useState(false)
-  const [editingNode, setEditingNode] = useState<Node | null>(null)
+  const [editingNodeId, setEditingNodeId] = useState<number | null>(null)
   const [installNodeId, setInstallNodeId] = useState<number | null>(null)
   const [inboundNodeId, setInboundNodeId] = useState<number | null>(null)
   const [deletingNode, setDeletingNode] = useState<Node | null>(null)
@@ -107,9 +107,11 @@ export function NodesPage() {
 
   const query = useQuery({
     queryKey: queryKeys.nodes,
-    queryFn: api.listNodes,
+    queryFn: ({ signal }) => api.listNodes(signal),
     refetchInterval: 8_000,
   })
+  const editingNode =
+    editingNodeId !== null ? ((query.data ?? []).find((n) => n.id === editingNodeId) ?? null) : null
 
   const settingsQuery = useQuery({
     queryKey: queryKeys.settings,
@@ -332,7 +334,7 @@ export function NodesPage() {
             <Button
               size="sm"
               onClick={() => {
-                setEditingNode(null)
+                setEditingNodeId(null)
                 setFormOpen(true)
               }}
             >
@@ -420,7 +422,7 @@ export function NodesPage() {
               <Button
                 size="sm"
                 onClick={() => {
-                  setEditingNode(null)
+                  setEditingNodeId(null)
                   setFormOpen(true)
                 }}
               >
@@ -566,7 +568,7 @@ export function NodesPage() {
                         variant="outline"
                         size="sm"
                         onClick={() => {
-                          setEditingNode(n)
+                          setEditingNodeId(n.id)
                           setFormOpen(true)
                         }}
                       >
@@ -649,14 +651,24 @@ export function NodesPage() {
             page={safePage}
             pageSize={pageSize}
             onPageChange={setPage}
-            onPageSizeChange={setPageSize}
+            onPageSizeChange={(next) => {
+              setPageSize(next)
+              setPage(1)
+            }}
           />
         </div>
       )}
 
       {formOpen && (
         <Suspense fallback={null}>
-          <NodeFormDialog open={formOpen} onOpenChange={setFormOpen} node={editingNode} />
+          <NodeFormDialog
+            open={formOpen}
+            onOpenChange={(o) => {
+              setFormOpen(o)
+              if (!o) setEditingNodeId(null)
+            }}
+            node={editingNode}
+          />
         </Suspense>
       )}
       {installNode && (

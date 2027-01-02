@@ -3,7 +3,7 @@ import { Eye, EyeOff, Loader2 } from "lucide-react"
 import { useMemo, useState } from "react"
 import { useForm } from "react-hook-form"
 import { useTranslation } from "react-i18next"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { toast } from "sonner"
 import { z } from "zod"
 import { BrandMark } from "@/components/common/BrandMark"
@@ -33,6 +33,7 @@ export function LoginPage() {
   const { loginSuccess } = useAuth()
   const { siteTitle, siteDescription } = useTheme()
   const navigate = useNavigate()
+  const location = useLocation()
   const [submitting, setSubmitting] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
 
@@ -56,7 +57,15 @@ export function LoginPage() {
       const res = await api.login(values)
       loginSuccess(res.token, res.admin)
       toast.success(t("login.success"))
-      navigate("/", { replace: true })
+      const rawFrom = (location.state as { from?: unknown } | null)?.from
+      const safeFrom =
+        typeof rawFrom === "string" &&
+        rawFrom.startsWith("/") &&
+        !rawFrom.startsWith("//") &&
+        rawFrom !== "/login"
+          ? rawFrom
+          : "/"
+      navigate(safeFrom, { replace: true })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t("login.failed"))
     } finally {

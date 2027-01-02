@@ -122,7 +122,7 @@ export function NodeOutboundEditor({
 
   const providersQuery = useQuery({
     queryKey: queryKeys.relayProviders,
-    queryFn: api.listRelayProviders,
+    queryFn: ({ signal }) => api.listRelayProviders(signal),
     staleTime: 30_000,
   })
   const ruleSetsQuery = useQuery({

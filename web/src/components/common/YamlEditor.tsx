@@ -51,15 +51,16 @@ function highlightScalar(raw: string, keyPrefix: string): ReactNode {
   )
 }
 
-function highlightYamlLine(line: string, lineIndex: number): ReactNode {
-  if (line === "") return "\n"
+function highlightYamlLine(line: string, lineIndex: number, totalLines: number): ReactNode {
+  const nl = lineIndex < totalLines - 1 ? "\n" : ""
+  if (line === "") return nl
 
   // Full-line comment
   if (/^\s*#/.test(line)) {
     return (
       <span key={lineIndex} className="italic text-muted-foreground">
         {line}
-        {"\n"}
+        {nl}
       </span>
     )
   }
@@ -74,7 +75,7 @@ function highlightYamlLine(line: string, lineIndex: number): ReactNode {
           {placeholderMatch[2]}
         </span>
         {placeholderMatch[3]}
-        {"\n"}
+        {nl}
       </span>
     )
   }
@@ -84,7 +85,7 @@ function highlightYamlLine(line: string, lineIndex: number): ReactNode {
     return (
       <span key={lineIndex} className="font-semibold text-muted-foreground">
         {line}
-        {"\n"}
+        {nl}
       </span>
     )
   }
@@ -103,7 +104,7 @@ function highlightYamlLine(line: string, lineIndex: number): ReactNode {
           <span className="font-medium text-info">{kvMatch[1]}</span>
           <span className="text-muted-foreground">{kvMatch[2]}</span>
           {highlightScalar(kvMatch[3], `${lineIndex}-lv`)}
-          {"\n"}
+          {nl}
         </span>
       )
     }
@@ -113,7 +114,7 @@ function highlightYamlLine(line: string, lineIndex: number): ReactNode {
         <span className="font-semibold text-muted-foreground">{dash}</span>
         {space}
         {highlightScalar(afterDash, `${lineIndex}-li`)}
-        {"\n"}
+        {nl}
       </span>
     )
   }
@@ -127,7 +128,7 @@ function highlightYamlLine(line: string, lineIndex: number): ReactNode {
         <span className="font-medium text-info">{kvMatch[2]}</span>
         <span className="text-muted-foreground">{kvMatch[3]}</span>
         {highlightScalar(kvMatch[4], `${lineIndex}-v`)}
-        {"\n"}
+        {nl}
       </span>
     )
   }
@@ -135,13 +136,14 @@ function highlightYamlLine(line: string, lineIndex: number): ReactNode {
   return (
     <span key={lineIndex}>
       {highlightScalar(line, `${lineIndex}-raw`)}
-      {"\n"}
+      {nl}
     </span>
   )
 }
 
 export function highlightYaml(code: string): ReactNode[] {
-  return code.split("\n").map((line, i) => highlightYamlLine(line, i))
+  const parts = code.split("\n")
+  return parts.map((line, i) => highlightYamlLine(line, i, parts.length))
 }
 
 export function YamlCodeBlock({ value, className }: { value: string; className?: string }) {
@@ -160,6 +162,10 @@ export function YamlCodeBlock({ value, className }: { value: string; className?:
 }
 
 export function YamlEditor({
+  id,
+  "aria-describedby": ariaDescribedBy,
+  "aria-invalid": ariaInvalid,
+  "aria-label": ariaLabel,
   value,
   onChange,
   onBlur,
@@ -168,6 +174,10 @@ export function YamlEditor({
   className,
   minHeightClass = "min-h-[360px]",
 }: {
+  id?: string
+  "aria-describedby"?: string
+  "aria-invalid"?: boolean | "true" | "false"
+  "aria-label"?: string
   value: string
   onChange: (value: string) => void
   onBlur?: () => void
@@ -181,7 +191,10 @@ export function YamlEditor({
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   const lines = useMemo(() => value.split("\n"), [value])
-  const highlighted = useMemo(() => lines.map((line, i) => highlightYamlLine(line, i)), [lines])
+  const highlighted = useMemo(
+    () => lines.map((line, i) => highlightYamlLine(line, i, lines.length)),
+    [lines]
+  )
 
   const syncScroll = () => {
     const ta = textareaRef.current
@@ -196,7 +209,12 @@ export function YamlEditor({
   }
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Tab") {
+    if (e.key === "Escape") {
+      e.currentTarget.blur()
+      return
+    }
+    // Allow Shift+Tab to move focus backward (avoid WCAG 2.1.2 keyboard trap)
+    if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault()
       const ta = e.currentTarget
       const start = ta.selectionStart
@@ -221,7 +239,7 @@ export function YamlEditor({
       <div
         ref={gutterRef}
         aria-hidden="true"
-        className="w-10 shrink-0 select-none overflow-hidden border-r border-border/60 bg-muted/40 py-3 pr-2 text-right leading-5 text-muted-foreground/60 tabular-nums"
+        className="min-w-10 shrink-0 select-none overflow-hidden border-r border-border/60 bg-muted/40 px-2 py-3 text-right leading-5 text-muted-foreground/60 tabular-nums"
       >
         {lines.map((_, idx) => (
           <div key={idx}>{idx + 1}</div>
@@ -240,6 +258,10 @@ export function YamlEditor({
 
         <textarea
           ref={textareaRef}
+          id={id}
+          aria-describedby={ariaDescribedBy}
+          aria-invalid={ariaInvalid}
+          aria-label={ariaLabel}
           name={name}
           value={value}
           onChange={(e) => onChange(e.target.value)}

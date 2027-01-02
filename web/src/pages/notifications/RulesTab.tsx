@@ -47,6 +47,7 @@ export function RulesTab() {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const [form, setForm] = useState<NotificationRules | null>(null)
+  const [dirty, setDirty] = useState(false)
 
   const query = useQuery({
     queryKey: queryKeys.notificationRules,
@@ -54,16 +55,17 @@ export function RulesTab() {
   })
 
   useEffect(() => {
-    if (query.data) {
+    if (query.data && !dirty) {
       setForm(query.data)
     }
-  }, [query.data])
+  }, [query.data, dirty])
 
   const saveMutation = useMutation({
     mutationFn: (next: NotificationRules) => api.updateNotificationRules(next),
     onSuccess: (saved) => {
       qc.setQueryData(queryKeys.notificationRules, saved)
       setForm(saved)
+      setDirty(false)
       toast.success(t("notifications.rules.toastSaved"))
     },
     onError: (err: Error) => toast.error(err.message),
@@ -82,6 +84,7 @@ export function RulesTab() {
   }
 
   const update = <K extends keyof NotificationRules>(key: K, val: NotificationRules[K]) => {
+    setDirty(true)
     setForm((prev) => (prev ? { ...prev, [key]: val } : prev))
   }
 

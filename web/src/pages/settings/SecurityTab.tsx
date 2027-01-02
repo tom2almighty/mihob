@@ -28,7 +28,7 @@ import {
 } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
-import { api, setStoredToken } from "@/lib/api"
+import { api } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { cn } from "@/lib/utils"
 
@@ -54,7 +54,7 @@ type UsernameFormValues = {
 
 export function SecurityTab() {
   const { t } = useTranslation()
-  const { admin, loginSuccess } = useAuth()
+  const { admin, loginSuccess, updateToken } = useAuth()
   const [usernameDialogOpen, setUsernameDialogOpen] = useState(false)
 
   const pwSchema = useMemo(
@@ -115,7 +115,7 @@ export function SecurityTab() {
       api.changePassword({ old_password: v.old_password, new_password: v.new_password }),
     onSuccess: (res) => {
       if (res.token) {
-        setStoredToken(res.token)
+        updateToken(res.token)
       }
       pwForm.reset()
       toast.success(t("settings.toastPwUpdated"))

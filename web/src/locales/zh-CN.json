@@ -33,6 +33,9 @@
     "confirmTypePrefix": "请输入",
     "confirmTypeSuffix": "以确认操作",
     "requestFailed": "请求失败 ({{status}})",
+    "networkError": "网络连接失败，请检查网络或服务状态",
+    "online": "在线",
+    "offline": "离线",
     "selectAll": "全选",
     "clear": "清空",
     "noRemark": "无备注",
@@ -110,6 +113,9 @@
     "languageAria": "切换语言",
     "langZh": "简体中文",
     "langEn": "English"
+  },
+  "auth": {
+    "sessionExpired": "登录状态已失效，请重新登录"
   },
   "login": {
     "title": "控制台",
@@ -623,6 +629,8 @@
       "desc": "在目标服务器执行以下命令即可启动 Agent 并自动接入 Hub。若公网地址不正确，请先在「系统设置」中配置 Hub 公网地址。",
       "hubUrl": "Hub 地址：",
       "resetToken": "重置 Token",
+      "resetTokenConfirmTitle": "重置节点 Token",
+      "resetTokenConfirmDesc": "重置「{{name}}」的 Token 后，当前在线 Agent 将立即断开连接，直到使用新命令重新部署。",
       "tokenResetToast": "节点 Token 已重置，请使用新命令重新部署 Agent",
       "tabCompose": "Docker Compose",
       "tabDocker": "Docker Run",
@@ -1176,6 +1184,8 @@
       "copyUrl": "复制链接",
       "openPage": "订阅页",
       "rotate": "重置",
+      "rotateConfirmTitle": "重置订阅链接",
+      "rotateConfirmDesc": "重置「{{name}}」的订阅 Token 后，所有客户端正在使用的旧订阅链接将立即失效。",
       "copyUuid": "复制 UUID",
       "copyPassword": "复制密码",
       "uuidLabel": "UUID (VLESS / VMess / TUIC)",
@@ -1192,6 +1202,16 @@
     "subtitle": "支持 Mihomo Party / Clash Verge Rev / FlClash / Stash 一键导入与自动更新",
     "notFoundTitle": "订阅链接无效或已失效",
     "notFoundDesc": "请确认订阅地址是否正确，或联系管理员获取最新的订阅链接。",
+    "loadErrorTitle": "订阅信息加载失败",
+    "loadErrorDesc": "网络异常或服务暂时不可用，请稍后重试。",
+    "qrCode": "二维码",
+    "qrCodeTitle": "订阅二维码",
+    "qrCodeDesc": "使用移动端 Mihomo / Clash 客户端扫描导入",
+    "nodeListTitle": "节点与协议列表",
+    "resetMonthly": "每月 {{day}} 日重置流量",
+    "resetYearly": "每年 {{day}} 日重置流量",
+    "resetWeekly": "每周重置流量",
+    "resetDaily": "每日重置流量",
     "backToLogin": "前往管理控制台",
     "inactiveNotice": {
       "disabled": "当前账号已被管理员停用，订阅配置暂不可用。",
@@ -1688,7 +1708,8 @@
       "deleteDesc": "确认删除通知渠道「{{name}}」？删除后将不再向该渠道发送告警或报告。",
       "validation": {
         "nameRequired": "请输入渠道名称",
-        "urlRequired": "请填写完整的推送配置或 Shoutrrr URL"
+        "urlRequired": "请填写完整的推送配置或 Shoutrrr URL",
+        "eventsRequired": "请至少选择一个事件，或开启接收全部事件"
       }
     },
     "wizard": {
@@ -1801,7 +1822,8 @@
       "deleteTitle": "删除定时报告",
       "deleteDesc": "确认删除定时报告「{{name}}」？",
       "validation": {
-        "nameRequired": "请输入报告名称"
+        "nameRequired": "请输入报告名称",
+        "channelsRequired": "请至少选择一个渠道，或开启推送全部启用渠道"
       }
     },
     "logs": {
@@ -1888,6 +1910,9 @@
       "resetTrafficAria": "清零该线路流量",
       "resetTrafficTooltip": "清零流量",
       "toastTrafficReset": "转发规则流量已清零",
+      "resetTrafficTitle": "重置转发规则流量",
+      "resetTrafficDesc": "确认清零「{{name}}」的已用流量？",
+      "resetTrafficConfirm": "确认重置",
       "editAria": "编辑转发规则",
       "deleteAria": "删除转发规则",
       "deleteTitle": "删除转发规则",
@@ -1915,6 +1940,7 @@
       "deleteAria": "删除流量池",
       "deleteTitle": "删除流量池",
       "deleteDesc": "确认删除流量池「{{name}}」？已绑定的外部规则将解除关联。",
+      "deleteImpact": "当前有 {{count}} 条转发规则绑定此流量池。",
       "toastCreated": "流量池已创建",
       "toastUpdated": "流量池已更新并同步",
       "toastEnabled": "流量池已启用并同步",
@@ -1942,6 +1968,7 @@
       "deleteAria": "删除代理源",
       "deleteTitle": "删除代理源",
       "deleteDesc": "确认删除代理源「{{name}}」？关联的链式代理规则将失效。",
+      "deleteImpact": "当前有 {{count}} 条转发规则引用此代理源。",
       "toastCreated": "代理源已创建",
       "toastUpdated": "代理源已更新",
       "toastSavedWithSyncError": "代理源已保存，但同步失败：{{error}}",
@@ -2110,6 +2137,7 @@
       "sortUpload": "按上行流量",
       "sortDownload": "按下行流量",
       "sortNewest": "按最新连接",
+      "resetFilters": "重置筛选",
       "pause": "暂停",
       "resume": "继续",
       "closeAll": "断开全部",
@@ -2166,7 +2194,11 @@
       "statusConnected": "已连接",
       "statusConnecting": "连接中",
       "statusError": "连接异常",
+      "statusDisconnected": "已断开",
       "statusPaused": "已暂停",
+      "statusPausedBuffered": "已暂停（已缓冲 {{count}} 条）",
+      "reconnect": "重连",
+      "download": "下载",
       "autoScroll": "自动滚动",
       "pause": "暂停",
       "resume": "继续",

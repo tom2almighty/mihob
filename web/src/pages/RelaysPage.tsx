@@ -46,17 +46,17 @@ export function RelaysPage() {
 
   const routesCountQuery = useQuery({
     queryKey: queryKeys.relayRoutes,
-    queryFn: api.listRelayRoutes,
+    queryFn: ({ signal }) => api.listRelayRoutes(signal),
     select: selectLength,
   })
   const poolsCountQuery = useQuery({
     queryKey: queryKeys.relayPools,
-    queryFn: api.listRelayPools,
+    queryFn: ({ signal }) => api.listRelayPools(signal),
     select: selectLength,
   })
   const providersCountQuery = useQuery({
     queryKey: queryKeys.relayProviders,
-    queryFn: api.listRelayProviders,
+    queryFn: ({ signal }) => api.listRelayProviders(signal),
     select: selectLength,
   })
 

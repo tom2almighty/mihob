@@ -8,7 +8,7 @@ import {
   Loader2,
   RefreshCw,
 } from "lucide-react"
-import { type ReactNode, useEffect, useRef, useState } from "react"
+import { type ReactNode, useEffect, useId, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 import {
@@ -144,9 +144,34 @@ export function CopyButton({
     }
   }, [])
 
+  const copyWithFallback = async (text: string) => {
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text)
+        return
+      } catch {
+        // Fall through to execCommand fallback (e.g. non-secure HTTP origin)
+      }
+    }
+    const ta = document.createElement("textarea")
+    ta.value = text
+    ta.setAttribute("readonly", "")
+    ta.style.position = "fixed"
+    ta.style.top = "-9999px"
+    ta.style.left = "-9999px"
+    ta.style.opacity = "0"
+    document.body.appendChild(ta)
+    ta.select()
+    const ok = document.execCommand("copy")
+    ta.remove()
+    if (!ok) {
+      throw new Error("copy failed")
+    }
+  }
+
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(value)
+      await copyWithFallback(value)
       setCopied(true)
       toast.success(t("common.copySuccess"))
       if (timerRef.current !== null) {
@@ -292,8 +317,13 @@ export function ConfirmDeleteDialog({
   onConfirm: () => void
 }) {
   const { t } = useTranslation()
+  const confirmInputId = useId()
   const [typed, setTyped] = useState("")
   const canSubmit = !confirmName || typed.trim() === confirmName
+
+  useEffect(() => {
+    if (!open) setTyped("")
+  }, [open])
 
   const handleOpenChange = (next: boolean) => {
     if (!next) setTyped("")
@@ -309,13 +339,13 @@ export function ConfirmDeleteDialog({
         </AlertDialogHeader>
         {confirmName && (
           <div className="space-y-1.5 py-2">
-            <Label htmlFor="confirm-target-name" className="text-xs text-muted-foreground">
+            <Label htmlFor={confirmInputId} className="text-xs text-muted-foreground">
               {t("common.confirmTypePrefix")}{" "}
               <span className="font-mono font-semibold text-foreground">{confirmName}</span>{" "}
               {t("common.confirmTypeSuffix")}
             </Label>
             <Input
-              id="confirm-target-name"
+              id={confirmInputId}
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
               placeholder={confirmName}

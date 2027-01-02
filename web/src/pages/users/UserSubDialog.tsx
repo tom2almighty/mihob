@@ -3,7 +3,7 @@ import { ExternalLink, Eye, Loader2, RefreshCw } from "lucide-react"
 import { useId, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
-import { CopyButton } from "@/components/common/CommonUI"
+import { ConfirmActionDialog, CopyButton } from "@/components/common/CommonUI"
 import { YamlCodeBlock } from "@/components/common/YamlEditor"
 import { Button } from "@/components/ui/button"
 import {
@@ -32,6 +32,7 @@ export function UserSubDialog({
   const subUrlId = useId()
   const qc = useQueryClient()
   const [previewYAML, setPreviewYAML] = useState<string | null>(null)
+  const [confirmRotateOpen, setConfirmRotateOpen] = useState(false)
 
   const settingsQuery = useQuery({
     queryKey: queryKeys.settings,
@@ -46,6 +47,7 @@ export function UserSubDialog({
   const rotateMutation = useMutation({
     mutationFn: () => api.rotateUserToken(user!.id),
     onSuccess: (res) => {
+      setConfirmRotateOpen(false)
       if (user) {
         qc.setQueryData<User[]>(queryKeys.users, (old) =>
           old?.map((u) => (u.id === user.id ? { ...u, sub_token: res.sub_token } : u))
@@ -112,7 +114,7 @@ export function UserSubDialog({
                   variant="outline"
                   size="sm"
                   disabled={rotateMutation.isPending}
-                  onClick={() => rotateMutation.mutate()}
+                  onClick={() => setConfirmRotateOpen(true)}
                 >
                   <RefreshCw
                     className={`mr-1.5 size-3.5 ${rotateMutation.isPending ? "animate-spin" : ""}`}
@@ -176,6 +178,19 @@ export function UserSubDialog({
           </div>
         )}
       </DialogContent>
+
+      <ConfirmActionDialog
+        open={confirmRotateOpen}
+        onOpenChange={setConfirmRotateOpen}
+        title={t("users.sub.rotateConfirmTitle")}
+        description={t("users.sub.rotateConfirmDesc", {
+          name: user ? getUserDisplayName(user) : "",
+        })}
+        confirmLabel={t("users.sub.rotate")}
+        variant="destructive"
+        loading={rotateMutation.isPending}
+        onConfirm={() => rotateMutation.mutate()}
+      />
     </Dialog>
   )
 }

@@ -70,10 +70,20 @@ export function NodeConnectionsTab({ node, active }: { node: Node; active: boole
   const [networkFilter, setNetworkFilter] = useState("all")
   const [sortBy, setSortBy] = useState<SortField>("rate")
   const [confirmCloseAll, setConfirmCloseAll] = useState(false)
+  const [prevNodeId, setPrevNodeId] = useState(node.id)
+  if (node.id !== prevNodeId) {
+    setPrevNodeId(node.id)
+    setPaused(false)
+    setSearch("")
+    setInboundFilter("all")
+    setUserFilter("all")
+    setNetworkFilter("all")
+    setConfirmCloseAll(false)
+  }
 
   const query = useQuery({
     queryKey: queryKeys.nodeConnections(node.id, 500),
-    queryFn: () => api.getNodeConnections(node.id, 500),
+    queryFn: ({ signal }) => api.getNodeConnections(node.id, 500, signal),
     enabled: active && node.online,
     refetchInterval: active && node.online && !paused ? 3_000 : false,
     retry: false,
@@ -106,8 +116,9 @@ export function NodeConnectionsTab({ node, active }: { node: Node; active: boole
     for (const c of connections) {
       if (c.inbound_name) set.add(c.inbound_name)
     }
+    if (inboundFilter !== "all") set.add(inboundFilter)
     return Array.from(set).sort()
-  }, [connections])
+  }, [connections, inboundFilter])
 
   const userOptions = useMemo(() => {
     const set = new Set<string>()
@@ -115,8 +126,15 @@ export function NodeConnectionsTab({ node, active }: { node: Node; active: boole
       const label = c.username || c.inbound_user
       if (label) set.add(label)
     }
+    if (userFilter !== "all") set.add(userFilter)
     return Array.from(set).sort()
-  }, [connections])
+  }, [connections, userFilter])
+
+  const hasActiveFilters =
+    search.trim() !== "" ||
+    networkFilter !== "all" ||
+    inboundFilter !== "all" ||
+    userFilter !== "all"
 
   const filtered = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase()
@@ -253,6 +271,24 @@ export function NodeConnectionsTab({ node, active }: { node: Node; active: boole
               <SelectItem value="start">{t("nodeDetail.connections.sortNewest")}</SelectItem>
             </SelectContent>
           </Select>
+
+          {hasActiveFilters && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground"
+              onClick={() => {
+                setSearch("")
+                setNetworkFilter("all")
+                setInboundFilter("all")
+                setUserFilter("all")
+              }}
+            >
+              <X className="mr-1 size-3.5" />
+              {t("nodeDetail.connections.resetFilters")}
+            </Button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -421,7 +457,9 @@ export function NodeConnectionsTab({ node, active }: { node: Node; active: boole
                               variant="ghost"
                               size="icon-sm"
                               className="size-7 text-muted-foreground hover:text-destructive"
-                              disabled={closeOneMutation.isPending}
+                              disabled={
+                                closeOneMutation.isPending && closeOneMutation.variables === c.id
+                              }
                               onClick={() => closeOneMutation.mutate(c.id)}
                               aria-label={t("nodeDetail.connections.closeOne")}
                             >

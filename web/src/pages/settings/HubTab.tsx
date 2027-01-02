@@ -119,19 +119,17 @@ export function HubTab() {
   })
 
   useEffect(() => {
-    if (query.data) {
-      const tz = (query.data.timezone || "").trim()
-      const isCommon =
-        tz === "" || COMMON_TIMEZONES.includes(tz as (typeof COMMON_TIMEZONES)[number])
-      form.reset({
-        hub_public_url: query.data.hub_public_url || "",
-        site_title: query.data.site_title || "",
-        site_description: query.data.site_description || "",
-        timezone: tz === "" ? "auto" : isCommon ? tz : "custom",
-        custom_timezone: isCommon ? "" : tz,
-        sub_path: query.data.sub_path || "sub",
-      })
-    }
+    if (!query.data || form.formState.isDirty) return
+    const tz = (query.data.timezone || "").trim()
+    const isCommon = tz === "" || COMMON_TIMEZONES.includes(tz as (typeof COMMON_TIMEZONES)[number])
+    form.reset({
+      hub_public_url: query.data.hub_public_url || "",
+      site_title: query.data.site_title || "",
+      site_description: query.data.site_description || "",
+      timezone: tz === "" ? "auto" : isCommon ? tz : "custom",
+      custom_timezone: isCommon ? "" : tz,
+      sub_path: query.data.sub_path || "sub",
+    })
   }, [query.data, form])
 
   const saveMutation = useMutation({
@@ -151,6 +149,17 @@ export function HubTab() {
       })
     },
     onSuccess: (updated) => {
+      const tz = (updated.timezone || "").trim()
+      const isCommon =
+        tz === "" || COMMON_TIMEZONES.includes(tz as (typeof COMMON_TIMEZONES)[number])
+      form.reset({
+        hub_public_url: updated.hub_public_url || "",
+        site_title: updated.site_title || "",
+        site_description: updated.site_description || "",
+        timezone: tz === "" ? "auto" : isCommon ? tz : "custom",
+        custom_timezone: isCommon ? "" : tz,
+        sub_path: updated.sub_path || "sub",
+      })
       qc.setQueryData(queryKeys.settings, updated)
       qc.invalidateQueries({ queryKey: queryKeys.dashboardSummary })
       updateSiteMeta(updated.site_title || "", updated.site_description || "")

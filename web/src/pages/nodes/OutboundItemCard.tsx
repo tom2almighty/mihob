@@ -458,7 +458,7 @@ export function OutboundItemCard({
                     type="number"
                     min={1}
                     max={65535}
-                    value={item.port ?? ""}
+                    value={item.port && item.port > 0 ? String(item.port) : ""}
                     onChange={(e) =>
                       onPatch({
                         port: e.target.value ? Number(e.target.value) : 0,

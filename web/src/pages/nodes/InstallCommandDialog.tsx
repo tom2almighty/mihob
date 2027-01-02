@@ -3,7 +3,7 @@ import { ChevronDown, Cloud, RefreshCw, SlidersHorizontal, Sparkles, Terminal } 
 import { useId, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
-import { CopyButton, ErrorState } from "@/components/common/CommonUI"
+import { ConfirmActionDialog, CopyButton, ErrorState } from "@/components/common/CommonUI"
 import { YamlCodeBlock } from "@/components/common/YamlEditor"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -31,108 +31,16 @@ import { api, queryKeys } from "@/lib/api"
 import type { Node } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { CfTunnelWizardDialog } from "./CfTunnelWizardDialog"
-
-type CfProtocol = "auto" | "http2" | "quic"
-type CfEdgeIp = "auto" | "4" | "6"
-type CfHaConnections = "4" | "2" | "1"
-type CfLogLevel = "info" | "warn" | "error"
-
-interface CfOptions {
-  cfEnabled: boolean
-  cfToken: string
-  cfProtocol: CfProtocol
-  cfEdgeIp: CfEdgeIp
-  cfHaConnections: CfHaConnections
-  cfLogLevel: CfLogLevel
-}
-
-function toCfAgentImage(image: string): string {
-  const trimmed = image.trim()
-  if (!trimmed) return "ghcr.io/tom2almighty/mihob-agent:latest-cf"
-  const lastSlash = trimmed.lastIndexOf("/")
-  const lastColon = trimmed.lastIndexOf(":")
-  if (lastColon > lastSlash) {
-    const base = trimmed.slice(0, lastColon)
-    const tag = trimmed.slice(lastColon + 1)
-    return tag.endsWith("-cf") ? trimmed : `${base}:${tag}-cf`
-  }
-  return `${trimmed}:latest-cf`
-}
-
-function shellEscapeDouble(val: string): string {
-  return val.replace(/(["\\$`])/g, "\\$1")
-}
-
-function buildDockerCompose(
-  baseCompose: string,
-  agentImage: string,
-  watchtowerImage: string,
-  opts: CfOptions & {
-    watchtowerLabel: boolean
-    watchtowerService: boolean
-  }
-): string {
-  let out = baseCompose.trimEnd()
-  const addLabel = opts.watchtowerLabel || opts.watchtowerService
-
-  if (opts.cfEnabled) {
-    const cfImage = toCfAgentImage(agentImage)
-    out = out.replace(/^(\s*image:\s*).+$/m, `$1${cfImage}`)
-
-    const tok = opts.cfToken.trim() || "<YOUR_CLOUDFLARE_TUNNEL_TOKEN>"
-    const envLines = [`      CF_TUNNEL_TOKEN: "${shellEscapeDouble(tok)}"`]
-    if (opts.cfProtocol !== "auto") envLines.push(`      CF_TUNNEL_PROTOCOL: "${opts.cfProtocol}"`)
-    if (opts.cfEdgeIp !== "auto") envLines.push(`      CF_TUNNEL_EDGE_IP: "${opts.cfEdgeIp}"`)
-    if (opts.cfHaConnections !== "4") {
-      envLines.push(`      CF_TUNNEL_HA_CONNECTIONS: "${opts.cfHaConnections}"`)
-    }
-    if (opts.cfLogLevel !== "info") envLines.push(`      CF_TUNNEL_LOGLEVEL: "${opts.cfLogLevel}"`)
-
-    out = out.replace(/(MIHOB_DATA_DIR:\s*"[^"]*")/, `$1\n${envLines.join("\n")}`)
-  }
-
-  if (addLabel) {
-    out += `\n    labels:\n      - "com.centurylinklabs.watchtower.enable=true"`
-  }
-
-  if (opts.watchtowerService) {
-    const wtImg = watchtowerImage.trim() || "nickfedor/watchtower:latest"
-    out += `\n\n  watchtower:\n    image: ${wtImg}\n    container_name: mihob-watchtower\n    restart: unless-stopped\n    volumes:\n      - /var/run/docker.sock:/var/run/docker.sock\n    command: --cleanup --label-enable --interval 3600`
-  }
-
-  return `${out}\n`
-}
-
-function buildDockerRun(baseRun: string, agentImage: string, opts: CfOptions): string {
-  if (!opts.cfEnabled) return baseRun
-  const cfImage = toCfAgentImage(agentImage)
-  const tok = opts.cfToken.trim() || "<YOUR_CLOUDFLARE_TUNNEL_TOKEN>"
-  const flags = [`-e CF_TUNNEL_TOKEN="${shellEscapeDouble(tok)}"`]
-  if (opts.cfProtocol !== "auto") flags.push(`-e CF_TUNNEL_PROTOCOL="${opts.cfProtocol}"`)
-  if (opts.cfEdgeIp !== "auto") flags.push(`-e CF_TUNNEL_EDGE_IP="${opts.cfEdgeIp}"`)
-  if (opts.cfHaConnections !== "4") {
-    flags.push(`-e CF_TUNNEL_HA_CONNECTIONS="${opts.cfHaConnections}"`)
-  }
-  if (opts.cfLogLevel !== "info") flags.push(`-e CF_TUNNEL_LOGLEVEL="${opts.cfLogLevel}"`)
-
-  const trimmed = baseRun.trimEnd()
-  if (agentImage && trimmed.endsWith(agentImage)) {
-    const prefix = trimmed.slice(0, trimmed.length - agentImage.length).trimEnd()
-    return `${prefix} ${flags.join(" ")} ${cfImage}`
-  }
-  return `${trimmed} ${flags.join(" ")}`
-}
-
-function buildBinaryInstall(baseCmd: string, opts: CfOptions): string {
-  if (!opts.cfEnabled) return baseCmd
-  const tok = opts.cfToken.trim() || "<YOUR_CLOUDFLARE_TUNNEL_TOKEN>"
-  const flags = [`--cf-token "${shellEscapeDouble(tok)}"`]
-  if (opts.cfProtocol !== "auto") flags.push(`--cf-protocol "${opts.cfProtocol}"`)
-  if (opts.cfEdgeIp !== "auto") flags.push(`--cf-edge-ip "${opts.cfEdgeIp}"`)
-  if (opts.cfHaConnections !== "4") flags.push(`--cf-ha-connections "${opts.cfHaConnections}"`)
-  if (opts.cfLogLevel !== "info") flags.push(`--cf-loglevel "${opts.cfLogLevel}"`)
-  return `${baseCmd.trimEnd()} ${flags.join(" ")}`
-}
+import {
+  buildBinaryInstall,
+  buildDockerCompose,
+  buildDockerRun,
+  type CfEdgeIp,
+  type CfHaConnections,
+  type CfLogLevel,
+  type CfOptions,
+  type CfProtocol,
+} from "./installCommandBuilder"
 
 export function InstallCommandDialog({
   node,
@@ -158,6 +66,7 @@ export function InstallCommandDialog({
   const [cfLogLevel, setCfLogLevel] = useState<CfLogLevel>("info")
 
   const baseId = useId()
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false)
   const cfCustomCount =
     Number(cfProtocol !== "auto") +
     Number(cfEdgeIp !== "auto") +
@@ -183,6 +92,7 @@ export function InstallCommandDialog({
   const regenMutation = useMutation({
     mutationFn: () => api.regenerateNodeToken(node!.id),
     onSuccess: () => {
+      setConfirmResetOpen(false)
       if (node) {
         qc.invalidateQueries({ queryKey: queryKeys.nodeInstall(node.id) })
       }
@@ -240,7 +150,7 @@ export function InstallCommandDialog({
                   variant="outline"
                   size="sm"
                   disabled={regenMutation.isPending}
-                  onClick={() => regenMutation.mutate()}
+                  onClick={() => setConfirmResetOpen(true)}
                 >
                   <RefreshCw className="mr-1.5 size-3.5" />
                   {t("nodes.install.resetToken")}
@@ -680,6 +590,17 @@ export function InstallCommandDialog({
         node={node}
         detectedInbounds={cfOriginInbounds}
         onSuccessToken={(tok) => setCfToken(tok)}
+      />
+
+      <ConfirmActionDialog
+        open={confirmResetOpen}
+        onOpenChange={setConfirmResetOpen}
+        title={t("nodes.install.resetTokenConfirmTitle")}
+        description={t("nodes.install.resetTokenConfirmDesc", { name: node?.name ?? "" })}
+        confirmLabel={t("nodes.install.resetToken")}
+        variant="destructive"
+        loading={regenMutation.isPending}
+        onConfirm={() => regenMutation.mutate()}
       />
     </Dialog>
   )

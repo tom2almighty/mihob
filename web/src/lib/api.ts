@@ -2,6 +2,7 @@ import i18n from "./i18n"
 import type {
   Admin,
   Certificate,
+  CertificateCreateInput,
   ClientEndpointTestResult,
   CloudflareInspectResponse,
   CloudflareProvisionResponse,
@@ -18,16 +19,22 @@ import type {
   GeoDataFileStatus,
   GeoDataTagsResponse,
   Inbound,
+  InboundPayload,
   InstallCommands,
+  KeygenResult,
+  KeygenType,
   MihomoReleaseInfo,
   Node,
   NodeConnectionsSnapshot,
+  NodeInput,
   NodeKernelInfo,
   NodeOutboundConfig,
   NotificationChannel,
+  NotificationChannelInput,
   NotificationLog,
   NotificationRules,
   NotificationSchedule,
+  NotificationScheduleInput,
   ProxyDelayResult,
   PublicSiteMeta,
   PublicSubInfo,
@@ -41,13 +48,15 @@ import type {
   ScheduleRunResult,
   SystemSettings,
   Template,
+  TemplateInput,
   TrafficBreakdown,
   TrafficNodeFilter,
   User,
+  UserInput,
   WARPRegisterResult,
 } from "./types"
 
-const TOKEN_KEY = "mihob_admin_token"
+export const TOKEN_KEY = "mihob_admin_token"
 
 export function getStoredToken(): string | null {
   return localStorage.getItem(TOKEN_KEY)
@@ -59,6 +68,16 @@ export function setStoredToken(token: string | null) {
   } else {
     localStorage.removeItem(TOKEN_KEY)
   }
+}
+
+// Only clear stored credentials and notify listeners if the token that failed
+// with 401 is still the active token (prevents stale in-flight requests from
+// wiping a freshly rotated token after password/username changes).
+export function handleUnauthorizedResponse(sentToken: string | null) {
+  if (!sentToken) return
+  if (getStoredToken() !== sentToken) return
+  setStoredToken(null)
+  window.dispatchEvent(new Event("mihob:unauthorized"))
 }
 
 export class ApiError extends Error {
@@ -78,20 +97,22 @@ async function request<T>(
   if (!headers.has("Content-Type") && init?.body && !(init.body instanceof FormData)) {
     headers.set("Content-Type", "application/json")
   }
-  const hadToken = !options?.public && Boolean(getStoredToken())
-  if (!options?.public) {
-    const token = getStoredToken()
-    if (token) {
-      headers.set("Authorization", `Bearer ${token}`)
-    }
+  const sentToken = !options?.public ? getStoredToken() : null
+  if (sentToken) {
+    headers.set("Authorization", `Bearer ${sentToken}`)
   }
 
-  const res = await fetch(path, { ...init, headers })
-  if (res.status === 401 && !options?.public) {
-    setStoredToken(null)
-    if (hadToken) {
-      window.dispatchEvent(new Event("mihob:unauthorized"))
+  let res: Response
+  try {
+    res = await fetch(path, { ...init, headers })
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw err
     }
+    throw new ApiError(0, i18n.t("common.networkError"))
+  }
+  if (res.status === 401 && !options?.public) {
+    handleUnauthorizedResponse(sentToken)
   }
   const text = await res.text()
   let data: unknown = null
@@ -315,10 +336,10 @@ export const api = {
   },
 
   // Nodes
-  listNodes: () => request<Node[]>("/api/nodes"),
-  getNode: (id: number) => request<Node>(`/api/nodes/${id}`),
-  getNodeConnections: (id: number, limit = 500) =>
-    request<NodeConnectionsSnapshot>(`/api/nodes/${id}/connections?limit=${limit}`),
+  listNodes: (signal?: AbortSignal) => request<Node[]>("/api/nodes", { signal }),
+  getNode: (id: number, signal?: AbortSignal) => request<Node>(`/api/nodes/${id}`, { signal }),
+  getNodeConnections: (id: number, limit = 500, signal?: AbortSignal) =>
+    request<NodeConnectionsSnapshot>(`/api/nodes/${id}/connections?limit=${limit}`, { signal }),
   closeNodeConnection: (id: number, connId: string) =>
     request<{ status: string }>(`/api/nodes/${id}/connections/${encodeURIComponent(connId)}`, {
       method: "DELETE",
@@ -327,8 +348,8 @@ export const api = {
     request<{ status: string }>(`/api/nodes/${id}/connections`, {
       method: "DELETE",
     }),
-  getNodeKernelInfo: (id: number, ruleLimit = 500) =>
-    request<NodeKernelInfo>(`/api/nodes/${id}/kernel?rule_limit=${ruleLimit}`),
+  getNodeKernelInfo: (id: number, ruleLimit = 500, signal?: AbortSignal) =>
+    request<NodeKernelInfo>(`/api/nodes/${id}/kernel?rule_limit=${ruleLimit}`, { signal }),
   getNodeLogsStreamUrl: (id: number, level = "info") =>
     `/api/nodes/${id}/logs/stream?level=${encodeURIComponent(level)}`,
   reorderNodes: (ids: number[]) =>
@@ -336,9 +357,9 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ ids }),
     }),
-  createNode: (body: Record<string, unknown>) =>
+  createNode: (body: NodeInput) =>
     request<Node>("/api/nodes", { method: "POST", body: JSON.stringify(body) }),
-  updateNode: (id: number, body: Record<string, unknown>) =>
+  updateNode: (id: number, body: NodeInput) =>
     request<Node>(`/api/nodes/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   setNodeEnabled: (id: number, enabled: boolean) =>
     request<Node>(`/api/nodes/${id}/enabled`, {
@@ -367,24 +388,25 @@ export const api = {
   getNodeInstall: (id: number) => request<InstallCommands>(`/api/nodes/${id}/install`),
 
   // Inbounds
-  listAllInbounds: () => request<Inbound[]>("/api/inbounds"),
-  listInbounds: (nodeId: number) => request<Inbound[]>(`/api/nodes/${nodeId}/inbounds`),
+  listAllInbounds: (signal?: AbortSignal) => request<Inbound[]>("/api/inbounds", { signal }),
+  listInbounds: (nodeId: number, signal?: AbortSignal) =>
+    request<Inbound[]>(`/api/nodes/${nodeId}/inbounds`, { signal }),
   reorderInbounds: (nodeId: number, ids: number[]) =>
     request<{ status: string }>(`/api/nodes/${nodeId}/inbounds/reorder`, {
       method: "PUT",
       body: JSON.stringify({ ids }),
     }),
-  createInbound: (nodeId: number, body: Record<string, unknown>) =>
+  createInbound: (nodeId: number, body: InboundPayload) =>
     request<Inbound>(`/api/nodes/${nodeId}/inbounds`, {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  previewInbound: (nodeId: number, body: Record<string, unknown>) =>
+  previewInbound: (nodeId: number, body: InboundPayload) =>
     request<{ server_yaml: string; client_yaml: string }>(`/api/nodes/${nodeId}/inbounds/preview`, {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  updateInbound: (id: number, body: Record<string, unknown>) =>
+  updateInbound: (id: number, body: InboundPayload) =>
     request<Inbound>(`/api/inbounds/${id}`, {
       method: "PUT",
       body: JSON.stringify(body),
@@ -398,7 +420,7 @@ export const api = {
     request<{ status: string }>(`/api/inbounds/${id}`, { method: "DELETE" }),
 
   // Relay Pools & Routes
-  listRelayPools: () => request<RelayPool[]>("/api/relay-pools"),
+  listRelayPools: (signal?: AbortSignal) => request<RelayPool[]>("/api/relay-pools", { signal }),
   reorderRelayPools: (ids: number[]) =>
     request<{ status: string }>("/api/relay-pools/reorder", {
       method: "PUT",
@@ -424,7 +446,8 @@ export const api = {
   deleteRelayPool: (id: number) =>
     request<{ status: string }>(`/api/relay-pools/${id}`, { method: "DELETE" }),
 
-  listRelayProviders: () => request<RelayProvider[]>("/api/relay-providers"),
+  listRelayProviders: (signal?: AbortSignal) =>
+    request<RelayProvider[]>("/api/relay-providers", { signal }),
   reorderRelayProviders: (ids: number[]) =>
     request<{ status: string }>("/api/relay-providers/reorder", {
       method: "PUT",
@@ -450,7 +473,7 @@ export const api = {
   deleteRelayProvider: (id: number) =>
     request<{ status: string }>(`/api/relay-providers/${id}`, { method: "DELETE" }),
 
-  listRelayRoutes: () => request<RelayRoute[]>("/api/relay-routes"),
+  listRelayRoutes: (signal?: AbortSignal) => request<RelayRoute[]>("/api/relay-routes", { signal }),
   reorderRelayRoutes: (ids: number[]) =>
     request<{ status: string }>("/api/relay-routes/reorder", {
       method: "PUT",
@@ -475,20 +498,8 @@ export const api = {
     request<RelayRoute>(`/api/relay-routes/${id}/reset-traffic`, { method: "POST" }),
   deleteRelayRoute: (id: number) =>
     request<{ status: string }>(`/api/relay-routes/${id}`, { method: "DELETE" }),
-  keygen: (
-    type:
-      | "reality"
-      | "wireguard"
-      | "masque"
-      | "ss2022_128"
-      | "ss2022_256"
-      | "short_id"
-      | "password"
-      | "snell_psk"
-      | "sudoku_key"
-      | "sudoku_v2"
-  ) =>
-    request<Record<string, string>>("/api/tools/keygen", {
+  keygen: (type: KeygenType) =>
+    request<KeygenResult>("/api/tools/keygen", {
       method: "POST",
       body: JSON.stringify({ type }),
     }),
@@ -532,7 +543,7 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ ids }),
     }),
-  createCertificate: (body: Record<string, unknown>) =>
+  createCertificate: (body: CertificateCreateInput) =>
     request<Certificate>("/api/certificates", {
       method: "POST",
       body: JSON.stringify(body),
@@ -543,15 +554,15 @@ export const api = {
     request<{ status: string }>(`/api/certificates/${id}`, { method: "DELETE" }),
 
   // Users
-  listUsers: () => request<User[]>("/api/users"),
+  listUsers: (signal?: AbortSignal) => request<User[]>("/api/users", { signal }),
   reorderUsers: (ids: number[]) =>
     request<{ status: string }>("/api/users/reorder", {
       method: "PUT",
       body: JSON.stringify({ ids }),
     }),
-  createUser: (body: Record<string, unknown>) =>
+  createUser: (body: UserInput) =>
     request<User>("/api/users", { method: "POST", body: JSON.stringify(body) }),
-  updateUser: (id: number, body: Record<string, unknown>) =>
+  updateUser: (id: number, body: UserInput) =>
     request<User>(`/api/users/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   setUserEnabled: (id: number, enabled: boolean) =>
     request<User>(`/api/users/${id}/enabled`, {
@@ -566,9 +577,9 @@ export const api = {
 
   // Templates
   listTemplates: () => request<Template[]>("/api/templates"),
-  createTemplate: (body: Record<string, unknown>) =>
+  createTemplate: (body: TemplateInput) =>
     request<Template>("/api/templates", { method: "POST", body: JSON.stringify(body) }),
-  updateTemplate: (id: number, body: Record<string, unknown>) =>
+  updateTemplate: (id: number, body: TemplateInput) =>
     request<Template>(`/api/templates/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   deleteTemplate: (id: number) =>
     request<{ status: string }>(`/api/templates/${id}`, { method: "DELETE" }),
@@ -666,14 +677,18 @@ export const api = {
     }),
   downloadDatabaseBackup: async (): Promise<{ blob: Blob; filename: string }> => {
     const headers = new Headers()
-    const token = getStoredToken()
-    if (token) {
-      headers.set("Authorization", `Bearer ${token}`)
+    const sentToken = getStoredToken()
+    if (sentToken) {
+      headers.set("Authorization", `Bearer ${sentToken}`)
     }
-    const res = await fetch("/api/settings/backup", { headers })
+    let res: Response
+    try {
+      res = await fetch("/api/settings/backup", { headers })
+    } catch {
+      throw new ApiError(0, i18n.t("common.networkError"))
+    }
     if (res.status === 401) {
-      setStoredToken(null)
-      window.dispatchEvent(new Event("mihob:unauthorized"))
+      handleUnauthorizedResponse(sentToken)
     }
     if (!res.ok) {
       let msg = i18n.t("common.requestFailed", { status: res.status })
@@ -723,12 +738,12 @@ export const api = {
 
   // Notifications
   listNotificationChannels: () => request<NotificationChannel[]>("/api/notifications/channels"),
-  createNotificationChannel: (body: Record<string, unknown>) =>
+  createNotificationChannel: (body: NotificationChannelInput) =>
     request<NotificationChannel>("/api/notifications/channels", {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  updateNotificationChannel: (id: number, body: Record<string, unknown>) =>
+  updateNotificationChannel: (id: number, body: NotificationChannelInput) =>
     request<NotificationChannel>(`/api/notifications/channels/${id}`, {
       method: "PUT",
       body: JSON.stringify(body),
@@ -749,12 +764,12 @@ export const api = {
       body: JSON.stringify(body),
     }),
   listNotificationSchedules: () => request<NotificationSchedule[]>("/api/notifications/schedules"),
-  createNotificationSchedule: (body: Record<string, unknown>) =>
+  createNotificationSchedule: (body: NotificationScheduleInput) =>
     request<NotificationSchedule>("/api/notifications/schedules", {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  updateNotificationSchedule: (id: number, body: Record<string, unknown>) =>
+  updateNotificationSchedule: (id: number, body: NotificationScheduleInput) =>
     request<NotificationSchedule>(`/api/notifications/schedules/${id}`, {
       method: "PUT",
       body: JSON.stringify(body),

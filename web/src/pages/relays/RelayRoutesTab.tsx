@@ -17,6 +17,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 import {
+  ConfirmActionDialog,
   ConfirmDeleteDialog,
   CopyButton,
   EmptyState,
@@ -80,6 +81,7 @@ export function RelayRoutesTab({
   const [routeDialogOpen, setRouteDialogOpen] = useState(false)
   const [editingRoute, setEditingRoute] = useState<RelayRoute | null>(null)
   const [deletingRoute, setDeletingRoute] = useState<RelayRoute | null>(null)
+  const [resettingRoute, setResettingRoute] = useState<RelayRoute | null>(null)
 
   useEffect(() => {
     if (!pendingCreate) return
@@ -90,25 +92,25 @@ export function RelayRoutesTab({
 
   const routesQuery = useQuery({
     queryKey: queryKeys.relayRoutes,
-    queryFn: api.listRelayRoutes,
+    queryFn: ({ signal }) => api.listRelayRoutes(signal),
     refetchInterval: 15_000,
   })
   const poolsQuery = useQuery({
     queryKey: queryKeys.relayPools,
-    queryFn: api.listRelayPools,
+    queryFn: ({ signal }) => api.listRelayPools(signal),
   })
   const providersQuery = useQuery({
     queryKey: queryKeys.relayProviders,
-    queryFn: api.listRelayProviders,
+    queryFn: ({ signal }) => api.listRelayProviders(signal),
   })
   const nodesQuery = useQuery({
     queryKey: queryKeys.nodes,
-    queryFn: api.listNodes,
+    queryFn: ({ signal }) => api.listNodes(signal),
     refetchInterval: 15_000,
   })
   const inboundsQuery = useQuery({
     queryKey: queryKeys.allInbounds,
-    queryFn: api.listAllInbounds,
+    queryFn: ({ signal }) => api.listAllInbounds(signal),
   })
 
   const toggleRouteMutation = useMutation({
@@ -687,7 +689,10 @@ export function RelayRoutesTab({
                       <TableCell className="text-center">
                         <Switch
                           checked={rt.enabled}
-                          disabled={toggleRouteMutation.isPending}
+                          disabled={
+                            toggleRouteMutation.isPending &&
+                            toggleRouteMutation.variables?.id === rt.id
+                          }
                           onCheckedChange={(checked) =>
                             toggleRouteMutation.mutate({ id: rt.id, enabled: checked })
                           }
@@ -704,9 +709,12 @@ export function RelayRoutesTab({
                                   <Button
                                     variant="ghost"
                                     size="icon-sm"
-                                    disabled={resetRouteTrafficMutation.isPending}
+                                    disabled={
+                                      resetRouteTrafficMutation.isPending &&
+                                      resetRouteTrafficMutation.variables === rt.id
+                                    }
                                     aria-label={t("relays.routes.resetTrafficAria")}
-                                    onClick={() => resetRouteTrafficMutation.mutate(rt.id)}
+                                    onClick={() => setResettingRoute(rt)}
                                   >
                                     <RotateCcw className="size-3.5" />
                                   </Button>
@@ -785,6 +793,25 @@ export function RelayRoutesTab({
         })}
         loading={deleteRouteMutation.isPending}
         onConfirm={() => deletingRoute && deleteRouteMutation.mutate(deletingRoute.id)}
+      />
+
+      <ConfirmActionDialog
+        open={Boolean(resettingRoute)}
+        onOpenChange={(o) => !o && setResettingRoute(null)}
+        title={t("relays.routes.resetTrafficTitle")}
+        description={t("relays.routes.resetTrafficDesc", {
+          name: resettingRoute ? formatRouteName(resettingRoute) : "",
+        })}
+        confirmLabel={t("relays.routes.resetTrafficConfirm")}
+        variant="destructive"
+        loading={resetRouteTrafficMutation.isPending}
+        onConfirm={() => {
+          if (resettingRoute) {
+            const id = resettingRoute.id
+            setResettingRoute(null)
+            resetRouteTrafficMutation.mutate(id)
+          }
+        }}
       />
     </>
   )

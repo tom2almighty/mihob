@@ -7,17 +7,27 @@ import {
   Download,
   ExternalLink,
   Link2Off,
+  QrCode,
+  RefreshCw,
   Server,
 } from "lucide-react"
-import { useId } from "react"
+import { useId, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Link, useLocation } from "react-router-dom"
+import { encode as encodeQR } from "uqr"
 import { BrandMark } from "@/components/common/BrandMark"
 import { CopyButton, EmptyState, TrafficProgress } from "@/components/common/CommonUI"
 import { LanguageSwitcher, ThemeSwitcher } from "@/components/layout/AppShell"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -25,6 +35,7 @@ import { ApiError, api, queryKeys } from "@/lib/api"
 import { daysUntil, formatBytes, formatDateTime } from "@/lib/format"
 import { useTheme } from "@/lib/theme"
 import type { PublicSubInfo } from "@/lib/types"
+import { cn } from "@/lib/utils"
 
 function getStatusBadge(status: PublicSubInfo["status"], t: TFunction) {
   switch (status) {
@@ -41,12 +52,54 @@ function getStatusBadge(status: PublicSubInfo["status"], t: TFunction) {
   }
 }
 
+function SubQRCode({ value }: { value: string }) {
+  const { size, path } = useMemo(() => {
+    const qr = encodeQR(value, { border: 2 })
+    const parts: string[] = []
+    for (let y = 0; y < qr.data.length; y++) {
+      const row = qr.data[y]
+      for (let x = 0; x < row.length; x++) {
+        if (row[x]) {
+          parts.push(`M${x},${y}h1v1h-1z`)
+        }
+      }
+    }
+    return { size: qr.size, path: parts.join("") }
+  }, [value])
+
+  return (
+    <div className="mx-auto w-fit rounded-xl border border-border bg-white p-3">
+      <svg
+        viewBox={`0 0 ${size} ${size}`}
+        className="size-52"
+        role="img"
+        aria-label={value}
+        shapeRendering="crispEdges"
+      >
+        <path d={path} fill="#000000" />
+      </svg>
+    </div>
+  )
+}
+
+function formatResetSchedule(info: PublicSubInfo, t: TFunction): string | null {
+  const cycle = (info.traffic_reset_cycle || "").trim().toLowerCase()
+  if (!cycle || cycle === "none") return null
+  const day = info.traffic_reset_day && info.traffic_reset_day > 0 ? info.traffic_reset_day : 1
+  if (cycle === "monthly") return t("subPage.resetMonthly", { day })
+  if (cycle === "yearly") return t("subPage.resetYearly", { day })
+  if (cycle === "weekly") return t("subPage.resetWeekly")
+  if (cycle === "daily") return t("subPage.resetDaily")
+  return null
+}
+
 export function SubscriptionPage() {
   const { t, i18n } = useTranslation()
   const subUrlId = useId()
   const { siteTitle } = useTheme()
   const brandTitle = siteTitle || t("meta.pageTitle")
   const location = useLocation()
+  const [qrOpen, setQrOpen] = useState(false)
 
   const query = useQuery({
     queryKey: queryKeys.publicSub(location.pathname),
@@ -63,6 +116,11 @@ export function SubscriptionPage() {
   const onlineCount = info ? info.nodes.filter((n) => n.online).length : 0
   const remainingBytes =
     info && info.traffic_limit > 0 ? Math.max(0, info.traffic_limit - info.traffic_used) : null
+  const isInactive = Boolean(
+    info && (info.status === "disabled" || info.status === "expired" || info.status === "exhausted")
+  )
+  const resetText = info ? formatResetSchedule(info, t) : null
+  const isNotFound = query.error instanceof ApiError && query.error.status === 404
   const clashImportURL = info
     ? `clash://install-config?url=${encodeURIComponent(info.raw_url || info.sub_url)}&name=${encodeURIComponent(`${siteTitle || "profile"}-${displayName}`)}`
     : ""
@@ -101,18 +159,31 @@ export function SubscriptionPage() {
         ) : query.isError || !info ? (
           <div className="mx-auto mt-12 max-w-md">
             <EmptyState
-              icon={<Link2Off className="size-5" />}
-              title={t("subPage.notFoundTitle")}
-              description={t("subPage.notFoundDesc")}
+              icon={
+                isNotFound ? (
+                  <Link2Off className="size-5" />
+                ) : (
+                  <AlertTriangle className="size-5 text-destructive" />
+                )
+              }
+              title={isNotFound ? t("subPage.notFoundTitle") : t("subPage.loadErrorTitle")}
+              description={isNotFound ? t("subPage.notFoundDesc") : t("subPage.loadErrorDesc")}
               action={
-                <Button
-                  variant="outline"
-                  size="sm"
-                  render={<Link to="/login" />}
-                  nativeButton={false}
-                >
-                  {t("subPage.backToLogin")}
-                </Button>
+                isNotFound ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    render={<Link to="/login" />}
+                    nativeButton={false}
+                  >
+                    {t("subPage.backToLogin")}
+                  </Button>
+                ) : (
+                  <Button variant="outline" size="sm" onClick={() => query.refetch()}>
+                    <RefreshCw className="mr-1.5 size-3.5" />
+                    {t("common.retry")}
+                  </Button>
+                )
               }
             />
           </div>
@@ -173,27 +244,41 @@ export function SubscriptionPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    size="sm"
-                    render={<a href={clashImportURL} />}
-                    nativeButton={false}
-                    disabled={
-                      info.status === "disabled" ||
-                      info.status === "expired" ||
-                      info.status === "exhausted"
-                    }
-                  >
-                    <ExternalLink className="mr-1.5 size-3.5" />
-                    {t("subPage.importClient")}
-                  </Button>
+                  {isInactive ? (
+                    <Button size="sm" disabled>
+                      <ExternalLink className="mr-1.5 size-3.5" />
+                      {t("subPage.importClient")}
+                    </Button>
+                  ) : (
+                    <Button size="sm" render={<a href={clashImportURL} />} nativeButton={false}>
+                      <ExternalLink className="mr-1.5 size-3.5" />
+                      {t("subPage.importClient")}
+                    </Button>
+                  )}
+                  {isInactive ? (
+                    <Button size="sm" variant="outline" disabled>
+                      <Download className="mr-1.5 size-3.5" />
+                      {t("subPage.downloadYaml")}
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      render={<a href={info.download_url} download />}
+                      nativeButton={false}
+                    >
+                      <Download className="mr-1.5 size-3.5" />
+                      {t("subPage.downloadYaml")}
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     variant="outline"
-                    render={<a href={info.download_url} download />}
-                    nativeButton={false}
+                    disabled={isInactive}
+                    onClick={() => setQrOpen(true)}
                   >
-                    <Download className="mr-1.5 size-3.5" />
-                    {t("subPage.downloadYaml")}
+                    <QrCode className="mr-1.5 size-3.5" />
+                    {t("subPage.qrCode")}
                   </Button>
                 </div>
               </CardContent>
@@ -221,6 +306,9 @@ export function SubscriptionPage() {
                       {t("subPage.trafficDownload", { amount: formatBytes(info.download_used) })}
                     </span>
                   </div>
+                  {resetText && (
+                    <p className="text-xs text-muted-foreground tabular-nums">{resetText}</p>
+                  )}
                 </CardContent>
               </Card>
 
@@ -264,9 +352,77 @@ export function SubscriptionPage() {
                 </CardContent>
               </Card>
             </div>
+
+            {/* Available Nodes & Protocols */}
+            {info.nodes.length > 0 && (
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm font-medium">
+                    {t("subPage.nodeListTitle")}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="grid gap-2 sm:grid-cols-2">
+                  {info.nodes.map((n, idx) => (
+                    <div
+                      key={`${n.name}-${idx}`}
+                      className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-3 py-2"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span
+                          className={cn(
+                            "size-2 shrink-0 rounded-full",
+                            n.online ? "bg-success" : "bg-muted-foreground/40"
+                          )}
+                          aria-hidden="true"
+                        />
+                        <span className="sr-only">
+                          {n.online ? t("common.online") : t("common.offline")}
+                        </span>
+                        <span className="truncate text-sm font-medium text-foreground">
+                          {n.name}
+                        </span>
+                      </div>
+                      <div className="flex shrink-0 flex-wrap justify-end gap-1">
+                        {n.protocols.map((proto) => (
+                          <Badge
+                            key={proto}
+                            variant="outline"
+                            className="font-mono text-[10px] font-normal uppercase"
+                          >
+                            {proto}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            )}
           </div>
         )}
       </main>
+
+      {info && (
+        <Dialog open={qrOpen} onOpenChange={setQrOpen}>
+          <DialogContent className="sm:max-w-xs">
+            <DialogHeader>
+              <DialogTitle>{t("subPage.qrCodeTitle")}</DialogTitle>
+              <DialogDescription>{t("subPage.qrCodeDesc")}</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-3 py-2">
+              <SubQRCode value={info.sub_url} />
+              <div className="flex justify-center">
+                <CopyButton
+                  value={info.sub_url}
+                  label={t("subPage.copyUrl")}
+                  size="sm"
+                  variant="outline"
+                />
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   )
 }

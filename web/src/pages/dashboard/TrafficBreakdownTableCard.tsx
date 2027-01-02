@@ -42,7 +42,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { api, queryKeys } from "@/lib/api"
 import { downloadCsv } from "@/lib/csv"
-import { formatBytes } from "@/lib/format"
+import { formatBytes, isHistoricalCustomRange } from "@/lib/format"
 import type {
   DashboardRangeParams,
   TrafficBreakdownNode,
@@ -91,8 +91,6 @@ export function TrafficBreakdownTableCard({
   if (rangeKey !== prevRangeKey) {
     setPrevRangeKey(rangeKey)
     setPage(1)
-    setNodeFilter("all")
-    setUserFilter("all")
     setExpandedBuckets({})
   }
 
@@ -119,7 +117,7 @@ export function TrafficBreakdownTableCard({
         signal
       ),
     placeholderData: keepPreviousData,
-    refetchInterval: 30_000,
+    refetchInterval: isHistoricalCustomRange(rangeParams.range, rangeParams.end) ? false : 30_000,
   })
 
   const data = query.data

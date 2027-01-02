@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { Loader2 } from "lucide-react"
 import { lazy, type ReactNode, Suspense } from "react"
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom"
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom"
 import { ErrorBoundary } from "@/components/common/ErrorBoundary"
 import { AppShell } from "@/components/layout/AppShell"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { ApiError } from "@/lib/api"
 import { AuthProvider, useAuth } from "@/lib/auth"
 import { ThemeProvider } from "@/lib/theme"
 
@@ -43,7 +44,12 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 10_000,
-      retry: 1,
+      retry: (failureCount, error) => {
+        if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
+          return false
+        }
+        return failureCount < 1
+      },
     },
   },
 })
@@ -66,9 +72,13 @@ function PageLoader() {
 
 function ProtectedPage({ children }: { children: ReactNode }) {
   const { token, isLoading } = useAuth()
+  const location = useLocation()
 
   if (isLoading) return <FullScreenLoader />
-  if (!token) return <Navigate to="/login" replace />
+  if (!token) {
+    const from = `${location.pathname}${location.search}`
+    return <Navigate to="/login" state={{ from }} replace />
+  }
 
   // Suspense lives inside the shell so the sidebar/header stay mounted while a page chunk loads.
   return (

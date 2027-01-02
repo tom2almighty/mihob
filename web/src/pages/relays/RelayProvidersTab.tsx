@@ -76,11 +76,11 @@ export function RelayProvidersTab({
 
   const providersQuery = useQuery({
     queryKey: queryKeys.relayProviders,
-    queryFn: api.listRelayProviders,
+    queryFn: ({ signal }) => api.listRelayProviders(signal),
   })
   const routeCountByProviderQuery = useQuery({
     queryKey: queryKeys.relayRoutes,
-    queryFn: api.listRelayRoutes,
+    queryFn: ({ signal }) => api.listRelayRoutes(signal),
     select: selectRouteCountByProvider,
   })
 
@@ -394,7 +394,10 @@ export function RelayProvidersTab({
                       <TableCell className="text-center">
                         <Switch
                           checked={prov.enabled}
-                          disabled={toggleProviderMutation.isPending}
+                          disabled={
+                            toggleProviderMutation.isPending &&
+                            toggleProviderMutation.variables?.id === prov.id
+                          }
                           onCheckedChange={(checked) =>
                             toggleProviderMutation.mutate({ id: prov.id, enabled: checked })
                           }
@@ -520,9 +523,13 @@ export function RelayProvidersTab({
         open={Boolean(deletingProvider)}
         onOpenChange={(o) => !o && setDeletingProvider(null)}
         title={t("relays.providers.deleteTitle")}
-        description={t("relays.providers.deleteDesc", {
-          name: deletingProvider?.name ?? "",
-        })}
+        description={(() => {
+          const base = t("relays.providers.deleteDesc", { name: deletingProvider?.name ?? "" })
+          const count = deletingProvider
+            ? (routeCountByProviderQuery.data?.get(deletingProvider.id) ?? 0)
+            : 0
+          return count > 0 ? `${base} ${t("relays.providers.deleteImpact", { count })}` : base
+        })()}
         loading={deleteProviderMutation.isPending}
         onConfirm={() => deletingProvider && deleteProviderMutation.mutate(deletingProvider.id)}
       />

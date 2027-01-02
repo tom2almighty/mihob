@@ -103,7 +103,7 @@ export function UsersPage() {
 
   const query = useQuery({
     queryKey: queryKeys.users,
-    queryFn: api.listUsers,
+    queryFn: ({ signal }) => api.listUsers(signal),
   })
 
   const subUser = (query.data ?? []).find((u) => u.id === subUserId) ?? null
@@ -482,7 +482,10 @@ export function UsersPage() {
             page={safePage}
             pageSize={pageSize}
             onPageChange={setPage}
-            onPageSizeChange={setPageSize}
+            onPageSizeChange={(next) => {
+              setPageSize(next)
+              setPage(1)
+            }}
           />
         </div>
       )}

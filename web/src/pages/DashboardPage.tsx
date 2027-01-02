@@ -11,7 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { api, queryKeys } from "@/lib/api"
-import { formatBytes, formatRate, getUserDisplayName } from "@/lib/format"
+import { formatBytes, formatRate, getUserDisplayName, isHistoricalCustomRange } from "@/lib/format"
 import type {
   DashboardRange,
   EntityTrafficSeries,
@@ -61,7 +61,7 @@ export function DashboardPage() {
           : { range },
         signal
       ),
-    refetchInterval: 10_000,
+    refetchInterval: isHistoricalCustomRange(range, customRange?.end) ? false : 10_000,
     placeholderData: (prev) => prev,
   })
 

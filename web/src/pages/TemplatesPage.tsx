@@ -12,6 +12,7 @@ import {
 } from "lucide-react"
 import { useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
+import { useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
 import {
   ConfirmDeleteDialog,
@@ -53,7 +54,19 @@ type TemplatesPageTab = TemplateKind | "rulesets"
 export function TemplatesPage() {
   const { t, i18n } = useTranslation()
   const qc = useQueryClient()
-  const [activeTab, setActiveTab] = useState<TemplatesPageTab>("client")
+  const [searchParams, setSearchParams] = useSearchParams()
+  const rawTab = searchParams.get("tab")
+  const activeTab: TemplatesPageTab =
+    rawTab === "server" || rawTab === "rulesets" ? rawTab : "client"
+  const setActiveTab = (next: TemplatesPageTab) => {
+    const params = new URLSearchParams(searchParams)
+    if (next === "client") {
+      params.delete("tab")
+    } else {
+      params.set("tab", next)
+    }
+    setSearchParams(params, { replace: true })
+  }
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Template | null>(null)
   const [deleting, setDeleting] = useState<Template | null>(null)
@@ -71,13 +84,13 @@ export function TemplatesPage() {
 
   const usersQuery = useQuery({
     queryKey: queryKeys.users,
-    queryFn: api.listUsers,
+    queryFn: ({ signal }) => api.listUsers(signal),
     enabled: Boolean(previewTmpl && previewTmpl.kind !== "server"),
   })
 
   const nodesQuery = useQuery({
     queryKey: queryKeys.nodes,
-    queryFn: api.listNodes,
+    queryFn: ({ signal }) => api.listNodes(signal),
     enabled: Boolean(previewTmpl && previewTmpl.kind === "server"),
   })
 

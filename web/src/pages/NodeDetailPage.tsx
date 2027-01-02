@@ -78,7 +78,7 @@ export function NodeDetailPage() {
 
   const nodeQuery = useQuery({
     queryKey: queryKeys.node(nodeId),
-    queryFn: () => api.getNode(nodeId),
+    queryFn: ({ signal }) => api.getNode(nodeId, signal),
     enabled: Number.isFinite(nodeId) && nodeId > 0,
     refetchInterval: 5_000,
   })

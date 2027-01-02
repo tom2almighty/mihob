@@ -1165,3 +1165,115 @@ export interface ScheduleRunResult {
   failed_count: number
   failed_channels?: string[]
 }
+
+export interface NodeInput {
+  name?: string
+  host?: string
+  region?: string
+  tags?: string[]
+  remark?: string
+  enabled?: boolean
+  traffic_limit?: number
+  traffic_source?: TrafficSource
+  traffic_interface?: string
+  traffic_billing_mode?: TrafficBillingMode
+  traffic_multiplier?: number
+  reset_day?: number
+  billing_cycle?: string
+  auto_renew?: boolean
+  expire_at?: string | null
+  server_template_id?: number | null
+  outbound_config?: NodeOutboundConfig
+}
+
+export interface InboundPayload {
+  name?: string
+  tag?: string
+  tags?: string[]
+  protocol?: Protocol
+  listen?: string
+  port?: number
+  cert_id?: number | null
+  enabled?: boolean
+  settings?: Partial<InboundSettings>
+}
+
+export interface CertificateCreateInput {
+  name: string
+  domain?: string
+  sans?: string[]
+  source: "acme" | "self_signed" | "manual"
+  acme_provider?: string
+  acme_email?: string
+  acme_credentials?: Record<string, string>
+  auto_renew?: boolean
+  valid_days?: number
+  cert_pem?: string
+  key_pem?: string
+}
+
+export interface UserInput {
+  username?: string
+  email?: string
+  enabled?: boolean
+  access_policy?: AccessPolicy
+  traffic_limit?: number
+  traffic_reset_cycle?: UserTrafficResetCycle | string
+  traffic_reset_day?: number
+  expire_at?: string | null
+  template_id?: number | null
+  remark?: string
+}
+
+export interface TemplateInput {
+  name?: string
+  kind?: TemplateKind
+  description?: string
+  content?: string
+  is_default?: boolean
+}
+
+export interface NotificationChannelInput {
+  name?: string
+  provider?: NotificationProvider | string
+  url?: string
+  enabled?: boolean
+  events?: string[]
+  remark?: string
+}
+
+export interface NotificationScheduleInput {
+  name?: string
+  enabled?: boolean
+  frequency?: "daily" | "weekly" | "monthly"
+  time_of_day?: string
+  weekday?: number
+  day_of_month?: number
+  timezone?: string
+  traffic_display_mode?: "used" | "remaining"
+  include_summary?: boolean
+  include_node_traffic?: boolean
+  node_limit?: number
+  include_expiring?: boolean
+  include_top_users?: boolean
+  channel_ids?: number[]
+}
+
+export type KeygenType =
+  | "reality"
+  | "wireguard"
+  | "masque"
+  | "ss2022_128"
+  | "ss2022_256"
+  | "short_id"
+  | "password"
+  | "snell_psk"
+  | "sudoku_key"
+  | "sudoku_v2"
+
+export type KeygenResult = {
+  private_key: string
+  public_key: string
+  short_id: string
+  password: string
+}

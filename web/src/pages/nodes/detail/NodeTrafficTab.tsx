@@ -113,7 +113,14 @@ export function NodeTrafficTab({
           </Button>
         </CardHeader>
         <CardContent className="p-0">
-          {inboundsQuery.isLoading ? (
+          {inboundsQuery.isError ? (
+            <div className="p-4">
+              <ErrorState
+                message={inboundsQuery.error.message}
+                onRetry={() => inboundsQuery.refetch()}
+              />
+            </div>
+          ) : inboundsQuery.isLoading ? (
             <div className="p-4">
               <Skeleton className="h-24 w-full" />
             </div>
@@ -169,7 +176,10 @@ export function NodeTrafficTab({
                         <Switch
                           size="sm"
                           checked={inb.enabled}
-                          disabled={toggleInboundMutation.isPending}
+                          disabled={
+                            toggleInboundMutation.isPending &&
+                            toggleInboundMutation.variables?.id === inb.id
+                          }
                           onCheckedChange={(checked) =>
                             toggleInboundMutation.mutate({ id: inb.id, enabled: checked })
                           }
@@ -369,7 +379,13 @@ export function NodeTrafficTab({
                   <TableBody>
                     {domains.map((d) => (
                       <TableRow key={d.domain} className="text-xs">
-                        <TableCell className="font-mono text-foreground">{d.domain}</TableCell>
+                        <TableCell className="font-mono text-foreground">
+                          {d.domain === "_ip_"
+                            ? t("traffic.domains.directIp")
+                            : d.domain === "_other_"
+                              ? t("traffic.domains.other")
+                              : d.domain}
+                        </TableCell>
                         <TableCell className="text-right font-mono font-medium tabular-nums">
                           {formatBytes(d.total)}
                         </TableCell>

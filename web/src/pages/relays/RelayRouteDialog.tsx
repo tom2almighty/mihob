@@ -60,27 +60,27 @@ export function RelayRouteDialog({
 
   const nodesQuery = useQuery({
     queryKey: queryKeys.nodes,
-    queryFn: api.listNodes,
+    queryFn: ({ signal }) => api.listNodes(signal),
     enabled: open,
   })
   const inboundsQuery = useQuery({
     queryKey: queryKeys.allInbounds,
-    queryFn: api.listAllInbounds,
+    queryFn: ({ signal }) => api.listAllInbounds(signal),
     enabled: open,
   })
   const poolsQuery = useQuery({
     queryKey: queryKeys.relayPools,
-    queryFn: api.listRelayPools,
+    queryFn: ({ signal }) => api.listRelayPools(signal),
     enabled: open,
   })
   const providersQuery = useQuery({
     queryKey: queryKeys.relayProviders,
-    queryFn: api.listRelayProviders,
+    queryFn: ({ signal }) => api.listRelayProviders(signal),
     enabled: open,
   })
   const routesQuery = useQuery({
     queryKey: queryKeys.relayRoutes,
-    queryFn: api.listRelayRoutes,
+    queryFn: ({ signal }) => api.listRelayRoutes(signal),
     enabled: open,
   })
 
@@ -102,7 +102,15 @@ export function RelayRouteDialog({
       initKeyRef.current = null
       return
     }
-    if (nodesQuery.isLoading || inboundsQuery.isLoading) return
+    if (
+      nodesQuery.isLoading ||
+      inboundsQuery.isLoading ||
+      poolsQuery.isLoading ||
+      providersQuery.isLoading ||
+      routesQuery.isLoading
+    ) {
+      return
+    }
 
     const nextKey = route
       ? `edit-${route.id}`
@@ -200,6 +208,9 @@ export function RelayRouteDialog({
     presetTarget,
     nodesQuery.isLoading,
     inboundsQuery.isLoading,
+    poolsQuery.isLoading,
+    providersQuery.isLoading,
+    routesQuery.isLoading,
     nodes,
     allInbounds,
     allRoutes,
@@ -243,7 +254,25 @@ export function RelayRouteDialog({
           <form
             id="relay-route-form"
             noValidate
-            onSubmit={form.handleSubmit((v) => mutation.mutate(v))}
+            onSubmit={form.handleSubmit(
+              (v) => mutation.mutate(v),
+              (errors) => {
+                if (
+                  errors.chain_interval ||
+                  errors.chain_tolerance ||
+                  errors.chain_test_url ||
+                  errors.pool_id ||
+                  errors.exit_node_id ||
+                  errors.share_host ||
+                  errors.entry_listen ||
+                  errors.network
+                ) {
+                  setAdvancedOpen(true)
+                }
+                const firstMsg = Object.values(errors).find((e) => e?.message)?.message
+                if (firstMsg) toast.error(String(firstMsg))
+              }
+            )}
             className="flex min-h-0 flex-1 flex-col"
           >
             {/* Fixed Route Mode Bar */}

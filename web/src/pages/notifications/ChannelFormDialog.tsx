@@ -24,7 +24,11 @@ import {
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { api, queryKeys } from "@/lib/api"
-import type { NotificationChannel, NotificationProvider } from "@/lib/types"
+import type {
+  NotificationChannel,
+  NotificationChannelInput,
+  NotificationProvider,
+} from "@/lib/types"
 import {
   ALERT_EVENT_TYPES,
   type BarkWizard,
@@ -59,6 +63,48 @@ const DEFAULT_SMTP: SmtpWizard = {
   from: "",
   to: "",
   encryption: "Auto",
+}
+
+function maskShoutrrrUrl(raw: string): string {
+  try {
+    const schemeEnd = raw.indexOf("://")
+    if (schemeEnd === -1) return raw
+    const scheme = raw.slice(0, schemeEnd)
+    const rest = raw.slice(schemeEnd + 3)
+    // Mask credentials before '@' (user:pass@host, botToken@telegram, etc.)
+    const atIdx = rest.lastIndexOf("@")
+    const prefix = atIdx !== -1 ? `***@${rest.slice(atIdx + 1)}` : rest
+    // Mask path token segments for discord/webhook-style URLs
+    const [pathAndHost, query] = prefix.split("?")
+    const maskedPath =
+      scheme === "discord" && pathAndHost.includes("/")
+        ? `${pathAndHost.split("/")[0]}/***`
+        : pathAndHost
+    if (!query) return `${scheme}://${maskedPath}`
+    const maskedQuery = query
+      .split("&")
+      .map((pair) => {
+        const eq = pair.indexOf("=")
+        if (eq === -1) return pair
+        const k = pair.slice(0, eq)
+        const kl = k.toLowerCase()
+        if (
+          kl.includes("token") ||
+          kl.includes("secret") ||
+          kl.includes("key") ||
+          kl.includes("pass") ||
+          kl.includes("auth") ||
+          kl.includes("header")
+        ) {
+          return `${k}=***`
+        }
+        return pair
+      })
+      .join("&")
+    return `${scheme}://${maskedPath}?${maskedQuery}`
+  } catch {
+    return "***"
+  }
 }
 
 export function ChannelFormDialog({
@@ -140,10 +186,14 @@ export function ChannelFormDialog({
       if (!name.trim()) {
         throw new Error(t("notifications.channels.validation.nameRequired"))
       }
-      if (!isEdit && !builtUrl) {
+      if (!allEvents && selectedEvents.length === 0) {
+        throw new Error(t("notifications.channels.validation.eventsRequired"))
+      }
+      const providerChanged = isEdit && channel && provider !== channel.provider
+      if ((!isEdit || providerChanged) && !builtUrl) {
         throw new Error(t("notifications.channels.validation.urlRequired"))
       }
-      const payload: Record<string, unknown> = {
+      const payload: NotificationChannelInput = {
         name: name.trim(),
         provider,
         enabled,
@@ -589,7 +639,9 @@ export function ChannelFormDialog({
             {provider !== "custom" && builtUrl && (
               <div className="rounded-md border border-border bg-background px-2.5 py-1.5 text-[11px]">
                 <span className="text-muted-foreground">Shoutrrr URL: </span>
-                <span className="break-all font-mono text-foreground">{builtUrl}</span>
+                <span className="break-all font-mono text-foreground">
+                  {maskShoutrrrUrl(builtUrl)}
+                </span>
               </div>
             )}
           </div>

@@ -7,12 +7,12 @@ import { defineConfig } from "vite"
 // nested node_modules/.pnpm/<pkg>@<ver>/node_modules/<pkg>/ layout works too.
 const VENDOR_CHUNKS: Record<string, RegExp> = {
   "vendor-react":
-    /[\\/]node_modules[\\/](react|react-dom|react-is|scheduler|react-router|react-router-dom)[\\/]/,
+    /[\\/]node_modules[\\/](react|react-dom|react-is|scheduler|react-router|react-router-dom|use-sync-external-store)[\\/]/,
   "vendor-d3": /[\\/]node_modules[\\/](d3-[^\\/]+|internmap|victory-vendor)[\\/]/,
   "vendor-charts":
-    /[\\/]node_modules[\\/](recharts|decimal\.js-light|eventemitter3|@reduxjs[\\/]toolkit|react-redux|redux|immer|reselect|es-toolkit|tiny-invariant|use-sync-external-store)[\\/]/,
+    /[\\/]node_modules[\\/](recharts|decimal\.js-light|eventemitter3|@reduxjs[\\/]toolkit|react-redux|redux|immer|reselect|es-toolkit|tiny-invariant)[\\/]/,
   "vendor-ui":
-    /[\\/]node_modules[\\/](@base-ui[\\/][^\\/]+|@floating-ui[\\/][^\\/]+|lucide-react|sonner)[\\/]/,
+    /[\\/]node_modules[\\/](@base-ui[\\/][^\\/]+|@floating-ui[\\/][^\\/]+|lucide-react|sonner|clsx|class-variance-authority|cn)[\\/]/,
   "vendor-data":
     /[\\/]node_modules[\\/](@tanstack[\\/][^\\/]+|i18next[^\\/]*|react-i18next|zod|react-hook-form|@hookform[\\/][^\\/]+)[\\/]/,
 }

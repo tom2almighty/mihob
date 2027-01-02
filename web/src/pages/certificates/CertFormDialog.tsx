@@ -285,6 +285,7 @@ export function CertFormDialog({
                               <FormControl>
                                 <Input placeholder="admin@example.com" {...field} />
                               </FormControl>
+                              <FormMessage />
                             </FormItem>
                           )}
                         />
@@ -398,6 +399,7 @@ export function CertFormDialog({
                             />
                           </FormControl>
                           <FormDescription>{t("certificates.form.validDaysDesc")}</FormDescription>
+                          <FormMessage />
                         </FormItem>
                       )}
                     />
@@ -419,6 +421,7 @@ export function CertFormDialog({
                                 {...field}
                               />
                             </FormControl>
+                            <FormMessage />
                           </FormItem>
                         )}
                       />
@@ -436,6 +439,7 @@ export function CertFormDialog({
                                 {...field}
                               />
                             </FormControl>
+                            <FormMessage />
                           </FormItem>
                         )}
                       />

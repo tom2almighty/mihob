@@ -118,13 +118,13 @@ export function UserFormDialog({
 
   const nodesQuery = useQuery({
     queryKey: queryKeys.nodes,
-    queryFn: api.listNodes,
+    queryFn: ({ signal }) => api.listNodes(signal),
     enabled: open,
   })
 
   const inboundsQuery = useQuery({
     queryKey: queryKeys.allInbounds,
-    queryFn: api.listAllInbounds,
+    queryFn: ({ signal }) => api.listAllInbounds(signal),
     enabled: open,
   })
 

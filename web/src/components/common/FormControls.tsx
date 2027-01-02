@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, Eye, EyeOff } from "lucide-react"
-import { type ComponentProps, type ReactNode, useState } from "react"
+import { type ComponentProps, type ReactNode, useId, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -7,6 +7,9 @@ import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
 
 export function FormSwitchCard({
+  id,
+  "aria-describedby": ariaDescribedBy,
+  "aria-invalid": ariaInvalid,
   label,
   description,
   checked,
@@ -14,6 +17,9 @@ export function FormSwitchCard({
   onCheckedChange,
   className,
 }: {
+  id?: string
+  "aria-describedby"?: string
+  "aria-invalid"?: boolean | "true" | "false"
   label: string
   description?: string
   checked: boolean
@@ -21,6 +27,9 @@ export function FormSwitchCard({
   onCheckedChange: (checked: boolean) => void
   className?: string
 }) {
+  const generatedId = useId()
+  const switchId = id ?? generatedId
+
   return (
     <div
       className={cn(
@@ -28,11 +37,21 @@ export function FormSwitchCard({
         className
       )}
     >
-      <div className="min-w-0 space-y-0.5">
+      <label
+        htmlFor={switchId}
+        className={cn("min-w-0 flex-1 space-y-0.5", !disabled && "cursor-pointer")}
+      >
         <div className="text-xs font-medium text-foreground">{label}</div>
         {description && <p className="text-xs/relaxed text-muted-foreground">{description}</p>}
-      </div>
-      <Switch checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} />
+      </label>
+      <Switch
+        id={switchId}
+        aria-describedby={ariaDescribedBy}
+        aria-invalid={ariaInvalid}
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={onCheckedChange}
+      />
     </div>
   )
 }

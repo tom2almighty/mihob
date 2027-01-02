@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button"
 import { FormControl, FormDescription, FormField, FormItem, FormLabel } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
 import { api } from "@/lib/api"
+import type { InboundPayload } from "@/lib/types"
 import type { InboundFormValues } from "./inboundSchema"
 
 export function InboundAdvancedTab({
@@ -21,7 +22,7 @@ export function InboundAdvancedTab({
   nodeId: number
   nodeOutbounds?: string[]
   form: UseFormReturn<InboundFormValues>
-  buildPayload: (v: InboundFormValues) => Record<string, unknown>
+  buildPayload: (v: InboundFormValues) => InboundPayload
 }) {
   const { t } = useTranslation()
   const [preview, setPreview] = useState<{ server_yaml: string; client_yaml: string } | null>(null)

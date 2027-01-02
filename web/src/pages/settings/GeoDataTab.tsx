@@ -71,15 +71,14 @@ export function GeoDataTab() {
   })
 
   useEffect(() => {
-    if (settingsQuery.data?.geox_url) {
-      const geo = settingsQuery.data.geox_url
-      form.reset({
-        geosite: geo.geosite || DEFAULT_GEOX_URLS.geosite,
-        geoip: geo.geoip || DEFAULT_GEOX_URLS.geoip,
-        mmdb: geo.mmdb || DEFAULT_GEOX_URLS.mmdb,
-        asn: geo.asn || DEFAULT_GEOX_URLS.asn,
-      })
-    }
+    if (!settingsQuery.data?.geox_url || form.formState.isDirty) return
+    const geo = settingsQuery.data.geox_url
+    form.reset({
+      geosite: geo.geosite || DEFAULT_GEOX_URLS.geosite,
+      geoip: geo.geoip || DEFAULT_GEOX_URLS.geoip,
+      mmdb: geo.mmdb || DEFAULT_GEOX_URLS.mmdb,
+      asn: geo.asn || DEFAULT_GEOX_URLS.asn,
+    })
   }, [settingsQuery.data, form])
 
   const saveMutation = useMutation({
@@ -93,6 +92,13 @@ export function GeoDataTab() {
         },
       }),
     onSuccess: (updated) => {
+      const geo = updated.geox_url ?? DEFAULT_GEOX_URLS
+      form.reset({
+        geosite: geo.geosite || DEFAULT_GEOX_URLS.geosite,
+        geoip: geo.geoip || DEFAULT_GEOX_URLS.geoip,
+        mmdb: geo.mmdb || DEFAULT_GEOX_URLS.mmdb,
+        asn: geo.asn || DEFAULT_GEOX_URLS.asn,
+      })
       qc.setQueryData(queryKeys.settings, updated)
       qc.invalidateQueries({ queryKey: queryKeys.settings })
       qc.invalidateQueries({ queryKey: queryKeys.geodataStatus })
@@ -259,7 +265,9 @@ export function GeoDataTab() {
           </Button>
         </div>
 
-        {statusQuery.isLoading ? (
+        {statusQuery.isError ? (
+          <ErrorState message={statusQuery.error.message} onRetry={() => statusQuery.refetch()} />
+        ) : statusQuery.isLoading ? (
           <div className="grid gap-2.5 sm:grid-cols-2">
             <Skeleton className="h-20 w-full" />
             <Skeleton className="h-20 w-full" />
